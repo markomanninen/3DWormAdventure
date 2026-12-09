@@ -1,0 +1,9 @@
+#!/bin/sh
+# Ajaa testit jokaisen työnnettävän haaran kärkicommitille ennen kuin push lähtee koneelta.
+set -eu
+ZERO=0000000000000000000000000000000000000000
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$ZERO" ] && continue
+  echo "Testataan $local_ref ($local_sha)"
+  "$(git rev-parse --show-toplevel)/scripts/test.sh" "$local_sha"
+done

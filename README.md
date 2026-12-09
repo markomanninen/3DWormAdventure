@@ -1,0 +1,42 @@
+# Mato 3D
+
+Kolmiulotteinen matopeli selaimeen. Mato syö hehkuvia palloja neonhehkuisella laudalla, kasvaa ja väistää seiniä, kristalliesteitä ja omaa häntäänsä. Peli toimii puhelimella pyyhkäisemällä ja tietokoneella näppäimistöllä.
+
+## Ominaisuudet
+
+- Three.js piirtää laudan, madon, hehkun, hiukkaspurskeet ja kameran tärähdykset.
+- Mato hyppää yhden ruudun yli esteen tai oman häntänsä. Hyppyjä on rajallinen varasto, joka täyttyy tasoista ja bonuksista.
+- Tasolla kaksi ja neljä seiniin aukeaa aukkopari, josta pääsee vastakkaiselle reunalle.
+- Tasolla kolme laudalle ilmestyy portaalipari, joka vie madon parin viereen samaan suuntaan.
+- Kuvakulmaa voi kääntää, kallistaa ja lähentää, ja ohjaus seuraa käännettyä näkymää.
+- Päävalikon takana mato pelaa itsekseen.
+- Musiikki ja tehosteet syntyvät selaimessa syntetisaattorilla, ja ne voi korvata omilla äänitiedostoilla.
+
+## Ohjaus
+
+| Toiminto | Puhelin | Tietokone |
+| --- | --- | --- |
+| Kääntyminen | Pyyhkäisy | Nuolet tai WASD |
+| Hyppy | Napautus | Välilyönti |
+| Tauko | Tauko-painike | P tai Esc |
+| Lähennys | Nipistys | Hiiren rulla |
+| Kuvakulman kääntö ja kallistus | Kaksi sormea | Hiiren oikea painike, Q ja E |
+
+## Käynnistys
+
+```
+npm install
+npm run dev
+```
+
+Puhelimella peliin pääsee samasta verkosta komennolla `npm run dev -- --host`. Julkaisuversio syntyy kansioon `dist` komennolla `npm run build`.
+
+## Omat äänet
+
+Kansioon [src/audio-files](src/audio-files/) pudotettu äänitiedosto korvaa samannimisen syntetisoidun äänen ilman koodimuutoksia. Nimet, soittohetket ja sopivat kestot ovat kansion [README-tiedostossa](src/audio-files/README.md).
+
+## Testit
+
+Pelin säännöt ovat tiedostossa [src/logic.js](src/logic.js) erillään grafiikasta ja äänestä, ja niiden testit ajetaan komennolla `npm test`.
+
+Push-koukku ajaa testit ja käännöksen Docker-kontissa työnnettävän commitin puhtaasta viennistä. Koukku otetaan käyttöön kerran komennolla `git config core.hooksPath .githooks`, ja saman tarkistuksen voi ajaa käsin komennolla `scripts/test.sh`.
