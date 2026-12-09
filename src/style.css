@@ -305,3 +305,34 @@ body {
   background: var(--green);
   box-shadow: 0 0 10px var(--green);
 }
+
+.modes {
+  display: flex;
+  gap: 10px;
+  margin: 14px 0 12px;
+}
+
+.mode {
+  flex: 1;
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1px solid #ffffff22;
+  background: #0c1430;
+  color: #c3d2f2;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.mode[aria-pressed='true'] {
+  border-color: var(--cyan);
+  color: #fff;
+  background: #0f2a4a;
+  box-shadow: 0 0 16px #00e5ff55, inset 0 0 12px #00e5ff33;
+}
+
+.mode:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}

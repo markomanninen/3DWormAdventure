@@ -1,11 +1,14 @@
-import { createGame, queueDir, queueJump, step, autoDir, stepInterval } from './logic.js';
+import * as flat from './logic.js';
+import * as cube from './cube.js';
+import { queueDir, queueJump, stepInterval } from './logic.js';
 import { createScene } from './scene.js';
 import { createAudio } from './audio.js';
 
 const SIZE = 20;
+const CUBE_SIZE = 8;
 const $ = (id) => document.getElementById(id);
 const canvas = $('game');
-const view = createScene(canvas, SIZE);
+const view = createScene(canvas, SIZE, CUBE_SIZE);
 const audio = createAudio();
 
 const params = new URLSearchParams(location.search);
@@ -15,15 +18,22 @@ let game;
 let prev;
 let acc = 0;
 let mode = 'menu'; // menu, playing, paused, dying, over
-let best = Number(localStorage.getItem('mato3d.best') || 0);
 let timer = 0;
 
+// Pelitila on tasainen lauta tai kuution pinta. Valinta ja kummankin tilan ennätys säilyvät selaimessa.
+let variant = localStorage.getItem('mato3d.variant') === 'cube' ? 'cube' : 'flat';
+const rules = () => (variant === 'cube' ? cube : flat);
+const bestKey = () => (variant === 'cube' ? 'mato3d.best.cube' : 'mato3d.best');
+let best = Number(localStorage.getItem(bestKey()) || 0);
+
 function snapshot() {
-  prev = game.snake.map((c) => ({ x: c.x, z: c.z, air: c.air }));
+  prev = game.snake.map((c) => ({ ...c }));
 }
 
 function newGame() {
-  game = createGame({ size: SIZE });
+  game = variant === 'cube' ? cube.createCubeGame({ size: CUBE_SIZE }) : flat.createGame({ size: SIZE });
+  best = Number(localStorage.getItem(bestKey()) || 0);
+  view.setMode(variant);
   snapshot();
   acc = 0;
   view.reset();
@@ -56,8 +66,8 @@ function banner(text) {
   b.classList.add('show');
 }
 
-function popup(x, z, text, gold) {
-  const p = view.project(x, z);
+function popup(cell, text, gold) {
+  const p = view.project(cell);
   const el = document.createElement('div');
   el.className = 'popup' + (gold ? ' gold' : '');
   el.textContent = text;
@@ -73,7 +83,14 @@ const MODALS = {
   menu: () => ({
     title: 'MATO 3D',
     body:
-      '<p>Syö hehkuvia palloja, kasva ja väistä seinät, esteet ja oma häntäsi. Portaalit ja seinän aukot vievät toiselle puolelle lautaa.</p><p>' +
+      '<div class="modes" role="group" aria-label="Pelitila">' +
+      '<button type="button" class="mode" data-variant="flat" aria-pressed="' + (variant === 'flat') + '">Lauta</button>' +
+      '<button type="button" class="mode" data-variant="cube" aria-pressed="' + (variant === 'cube') + '">Kuutio</button>' +
+      '</div><p>' +
+      (variant === 'cube'
+        ? 'Mato kiertää kuution kuutta sivua ja kulkee reunan yli seuraavalle sivulle. Seiniä ei ole, mutta esteitä tulee enemmän.'
+        : 'Syö hehkuvia palloja, kasva ja väistä seinät, esteet ja oma häntäsi. Portaalit ja seinän aukot vievät toiselle puolelle lautaa.') +
+      '</p><p>' +
       (touch
         ? 'Ohjaa pyyhkäisemällä ja hyppää napauttamalla. Hyppy vie yhden ruudun yli, ja uusia hyppyjä saat tasoista ja bonuksista. Kahdella sormella lähennät, käännät ja kallistat kuvakulmaa.'
         : 'Ohjaa nuolinäppäimillä tai näppäimillä WASD. Välilyönti hyppää yhden ruudun yli, ja uusia hyppyjä saat tasoista ja bonuksista. P pysäyttää pelin. Rulla lähentää, ja hiiren oikea painike tai Q ja E kääntävät kuvakulmaa.') +
@@ -121,6 +138,17 @@ function showModal(kind) {
       fn();
     });
     actions.append(b);
+  }
+  for (const b of $('modalBody').querySelectorAll('.mode')) {
+    b.addEventListener('click', () => {
+      audio.init();
+      if (b.dataset.variant === variant) return;
+      variant = b.dataset.variant;
+      localStorage.setItem('mato3d.variant', variant);
+      clearTimeout(timer);
+      newGame();
+      showModal('menu');
+    });
   }
   escapeAction = kind === 'paused' ? resume : kind === 'over' ? toMenu : null;
   $('modal').hidden = false;
@@ -189,35 +217,35 @@ function handle(events) {
   const real = mode === 'playing';
   for (const e of events) {
     if (e.type === 'eat') {
-      view.burst(e.x, e.z, 0xff2a6d, 46, 6);
+      view.burst(e, 0xff2a6d, 46, 6);
       view.pulse();
       if (real) {
         audio.sfx('eat', e.combo);
-        popup(e.x, e.z, '+' + e.points);
+        popup(e, '+' + e.points);
       }
     } else if (e.type === 'jump') {
-      view.burst(e.x, e.z, 0x00e5ff, 18, 3);
+      view.burst(e, 0x00e5ff, 18, 3);
       if (real) audio.sfx('jump');
     } else if (e.type === 'land') {
-      view.burst(e.x, e.z, 0x5cff6a, 22, 4);
+      view.burst(e, 0x5cff6a, 22, 4);
       view.shake(0.3);
       if (real) audio.sfx('land');
     } else if (e.type === 'portal') {
-      view.burst(e.ix, e.iz, 0xffa040, 26, 4);
-      view.burst(e.ox, e.oz, 0x58a8ff, 26, 4);
+      view.burst({ x: e.ix, z: e.iz }, 0xffa040, 26, 4);
+      view.burst({ x: e.ox, z: e.oz }, 0x58a8ff, 26, 4);
       if (real) audio.sfx('portal');
     } else if (e.type === 'gate' || e.type === 'portals') {
       view.flashWalls(0.4);
     } else if (e.type === 'bonus') {
-      view.burst(e.x, e.z, 0xffc400, 110, 9);
+      view.burst(e, 0xffc400, 110, 9);
       view.pulse();
       view.shake(0.5);
       if (real) {
         audio.sfx('bonus');
-        popup(e.x, e.z, '+' + e.points, true);
+        popup(e, '+' + e.points, true);
       }
     } else if (e.type === 'bonusSpawn') {
-      view.burst(e.x, e.z, 0xffc400, 24, 3);
+      view.burst(e, 0xffc400, 24, 3);
       if (real) audio.sfx('bonus-spawn');
     } else if (e.type === 'level') {
       view.flashWalls(0.6);
@@ -228,8 +256,8 @@ function handle(events) {
       }
     } else if (e.type === 'die' || e.type === 'win') {
       const h = game.snake[0];
-      view.burst(h.x, h.z, 0x5cff6a, 160, 10);
-      view.burst(h.x, h.z, 0xffffff, 40, 13);
+      view.burst(h, 0x5cff6a, 160, 10);
+      view.burst(h, 0xffffff, 40, 13);
       view.explode();
       view.flashWalls(1);
       view.shake(real ? 1.3 : 0.4);
@@ -239,7 +267,7 @@ function handle(events) {
         if (navigator.vibrate) navigator.vibrate(120);
         if (game.score > best) {
           best = game.score;
-          localStorage.setItem('mato3d.best', String(best));
+          localStorage.setItem(bestKey(), String(best));
         }
         mode = 'dying';
         timer = setTimeout(() => {
@@ -408,9 +436,9 @@ function frame(now) {
     acc += dt * 1000;
     while (acc >= interval && game.alive && (mode === 'playing' || mode === 'menu')) {
       acc -= interval;
-      if (mode === 'menu') queueDir(game, autoDir(game));
+      if (mode === 'menu') queueDir(game, rules().autoDir(game));
       snapshot();
-      handle(step(game));
+      handle(rules().step(game));
     }
   }
   const frozen = mode === 'paused';

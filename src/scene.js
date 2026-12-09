@@ -36,7 +36,7 @@ function gridTexture(repeat, renderer) {
   return t;
 }
 
-export function createScene(canvas, size) {
+export function createScene(canvas, size, cubeSize) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
@@ -54,6 +54,29 @@ export function createScene(canvas, size) {
   const half = (size - 1) / 2;
   const wx = (x) => x - half;
   const wz = (z) => z - half;
+
+  // Pelitila on joko tasainen lauta tai kuution pinta. Kaikki kappaleet sijoitetaan
+  // ruudun pintapisteen ja pinnan normaalin avulla, joten sama piirto käy molempiin.
+  let kind = 'flat';
+  const cubeHalf = (cubeSize - 1) / 2;
+  const Y = new THREE.Vector3(0, 1, 0);
+  const P = new THREE.Vector3();
+  const N = new THREE.Vector3();
+  const P2 = new THREE.Vector3();
+  const N2 = new THREE.Vector3();
+  const tmpV = new THREE.Vector3();
+  const tmpV2 = new THREE.Vector3();
+  const tmpQ = new THREE.Quaternion();
+  const out = (v) => (v < 0 ? -1 : v >= cubeSize ? 1 : 0);
+  function surf(c, p, n) {
+    if (kind === 'cube') {
+      n.set(out(c.x), out(c.y), out(c.z));
+      p.set(c.x - cubeHalf, c.y - cubeHalf, c.z - cubeHalf).addScaledVector(n, -0.5);
+    } else {
+      n.copy(Y);
+      p.set(wx(c.x), 0, wz(c.z));
+    }
+  }
 
   // Valot
   scene.add(new THREE.AmbientLight(0x4a5a8a, 0.9));
@@ -143,6 +166,28 @@ export function createScene(canvas, size) {
     }
   }
   buildWalls([]);
+
+  // Kuutio. Sen särmät käyttävät seinien materiaalia, joten ne välähtävät törmäyksessä samalla tavalla.
+  const cubeGroup = new THREE.Group();
+  const cubeMat = floorMat.clone();
+  cubeMat.emissiveMap = gridTexture(cubeSize, renderer);
+  cubeGroup.add(new THREE.Mesh(new THREE.BoxGeometry(cubeSize, cubeSize, cubeSize), cubeMat));
+  for (let axis = 0; axis < 3; axis++) {
+    for (const a of [-1, 1]) {
+      for (const b of [-1, 1]) {
+        const dims = [0.14, 0.14, 0.14];
+        dims[axis] = cubeSize + 0.14;
+        const m = new THREE.Mesh(new THREE.BoxGeometry(...dims), wallMat);
+        const at = [0, 0, 0];
+        at[(axis + 1) % 3] = (a * cubeSize) / 2;
+        at[(axis + 2) % 3] = (b * cubeSize) / 2;
+        m.position.set(...at);
+        cubeGroup.add(m);
+      }
+    }
+  }
+  cubeGroup.visible = false;
+  scene.add(cubeGroup);
 
   // Portaalipari
   // Portaali eroaa syötävistä muodollaan. Se on ruudun kokoinen kulmikas kehys,
@@ -240,11 +285,13 @@ export function createScene(canvas, size) {
   scene.add(head);
 
   // Varjo näyttää, minkä ruudun yllä hyppäävä pää on.
-  const shadow = new THREE.Mesh(
+  const shadowMesh = new THREE.Mesh(
     new THREE.CircleGeometry(0.5, 24),
     new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.5, depthWrite: false })
   );
-  shadow.rotation.x = -Math.PI / 2;
+  shadowMesh.rotation.x = -Math.PI / 2;
+  const shadow = new THREE.Group();
+  shadow.add(shadowMesh);
   shadow.visible = false;
   scene.add(shadow);
 
@@ -259,9 +306,23 @@ export function createScene(canvas, size) {
     new THREE.MeshBasicMaterial({ color: 0xff7ab0, transparent: true, opacity: 0.8 })
   );
   foodRing.rotation.x = Math.PI / 2;
-  foodRing.position.y = -0.42;
-  food.add(foodCore, foodRing, new THREE.PointLight(0xff2a6d, 6, 6, 2));
-  food.position.y = 0.55;
+  foodRing.position.y = 0.06;
+  const foodLight = new THREE.PointLight(0xff2a6d, 6, 6, 2);
+  foodLight.position.y = 0.6;
+  // Kuutiolla ruoasta nousee valosäde, joka näkyy kuution takaa ja kertoo, millä sivulla ruoka on.
+  const foodBeam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.05, 7, 8, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xff5a90,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+    })
+  );
+  foodBeam.position.y = 4;
+  foodBeam.visible = false;
+  food.add(foodCore, foodRing, foodLight, foodBeam);
   scene.add(food);
 
   const bonus = new THREE.Group();
@@ -269,8 +330,9 @@ export function createScene(canvas, size) {
     new THREE.TorusKnotGeometry(0.3, 0.1, 72, 10),
     new THREE.MeshStandardMaterial({ color: 0xffd54a, emissive: 0xffb400, emissiveIntensity: 1.1, metalness: 0.6, roughness: 0.2 })
   );
-  bonus.add(bonusCore, new THREE.PointLight(0xffc400, 7, 7, 2));
-  bonus.position.y = 0.7;
+  const bonusLight = new THREE.PointLight(0xffc400, 7, 7, 2);
+  bonusLight.position.y = 0.75;
+  bonus.add(bonusCore, bonusLight);
   bonus.visible = false;
   scene.add(bonus);
 
@@ -312,16 +374,30 @@ export function createScene(canvas, size) {
   scene.add(particles);
 
   const tmpColor = new THREE.Color();
-  function burst(x, z, color, count = 40, speed = 6) {
+  // Purske lähtee ruudun pinnasta ja leviää pinnan suuntaan ja siitä ulospäin.
+  function burst(cell, color, count = 40, speed = 6) {
     tmpColor.set(color);
+    surf(cell, P, N);
+    tmpV.set(N.y, N.z, N.x);
+    tmpV2.crossVectors(N, tmpV);
     for (let n = 0; n < count; n++) {
       const i = pNext;
       pNext = (pNext + 1) % MAX_PARTICLES;
       const a = Math.random() * Math.PI * 2;
       const up = Math.random();
-      const s = speed * (0.35 + Math.random() * 0.65);
-      pPos.set([wx(x), 0.6, wz(z)], i * 3);
-      pVel.set([Math.cos(a) * s * (1 - up * 0.5), 2 + up * speed, Math.sin(a) * s * (1 - up * 0.5)], i * 3);
+      const s = speed * (0.35 + Math.random() * 0.65) * (1 - up * 0.5);
+      const ca = Math.cos(a) * s;
+      const sa = Math.sin(a) * s;
+      const lift = 2 + up * speed;
+      pPos.set([P.x + N.x * 0.6, P.y + N.y * 0.6, P.z + N.z * 0.6], i * 3);
+      pVel.set(
+        [
+          tmpV.x * ca + tmpV2.x * sa + N.x * lift,
+          tmpV.y * ca + tmpV2.y * sa + N.y * lift,
+          tmpV.z * ca + tmpV2.z * sa + N.z * lift,
+        ],
+        i * 3
+      );
       const tint = 0.7 + Math.random() * 0.6;
       pBase.set([tmpColor.r * tint, tmpColor.g * tint, tmpColor.b * tint], i * 3);
       pLife[i] = pMax[i] = 0.5 + Math.random() * 0.7;
@@ -337,11 +413,19 @@ export function createScene(canvas, size) {
         pPos[j + 1] = -999;
         continue;
       }
-      pVel[j + 1] -= 14 * dt;
+      // Laudalla hiukkaset putoavat ja pomppaavat. Kuutiolla alas on joka sivulla eri suunta, joten ne hidastuvat.
+      if (kind === 'flat') {
+        pVel[j + 1] -= 14 * dt;
+      } else {
+        const drag = Math.max(0, 1 - 2.2 * dt);
+        pVel[j] *= drag;
+        pVel[j + 1] *= drag;
+        pVel[j + 2] *= drag;
+      }
       pPos[j] += pVel[j] * dt;
       pPos[j + 1] += pVel[j + 1] * dt;
       pPos[j + 2] += pVel[j + 2] * dt;
-      if (pPos[j + 1] < 0.05) {
+      if (kind === 'flat' && pPos[j + 1] < 0.05) {
         pPos[j + 1] = 0.05;
         pVel[j + 1] *= -0.45;
       }
@@ -360,7 +444,18 @@ export function createScene(canvas, size) {
   let wallFlash = 0;
   let exploding = false;
   let pulses = [];
-  let headYaw = Math.PI / 2;
+  const fwd = new THREE.Vector3(1, 0, 0);
+  const headUp = new THREE.Vector3(0, 1, 0);
+  const headRight = new THREE.Vector3();
+  const headBasis = new THREE.Matrix4();
+  const headQ = new THREE.Quaternion();
+  // Kameran kehys. Vektorit osoittavat ruudulla oikealle, ylös ja pinnasta ulos.
+  const rS = new THREE.Vector3(1, 0, 0);
+  const uS = new THREE.Vector3(0, 0, -1);
+  const nS = new THREE.Vector3(0, 1, 0);
+  const uT = new THREE.Vector3();
+  const nT = new THREE.Vector3();
+  let snapFrame = true;
   const camTarget = new THREE.Vector3();
   let camDist = 30;
   let camElev = 1;
@@ -410,12 +505,32 @@ export function createScene(canvas, size) {
     composer.setSize(width, height);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    fitCamera();
+  }
+
+  function fitCamera() {
     const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    if (kind === 'cube') {
+      camElev = THREE.MathUtils.degToRad(camera.aspect < 1 ? 62 : 56);
+      camDist = ((cubeSize / 2 + 1) * 1.5) / (tan * Math.min(1, camera.aspect));
+      return;
+    }
     camElev = THREE.MathUtils.degToRad(camera.aspect < 1 ? 66 : 56);
     const halfBoard = size / 2 + 1;
     const fitW = (halfBoard * 1.1) / (tan * camera.aspect);
     const fitH = (halfBoard * Math.sin(camElev) * 1.5) / tan;
     camDist = Math.max(fitW, fitH);
+  }
+
+  function setMode(next) {
+    kind = next;
+    const flat = kind === 'flat';
+    floor.visible = outer.visible = wallGroup.visible = flat;
+    cubeGroup.visible = !flat;
+    foodBeam.visible = !flat;
+    if (flat) sun.position.set(6, 14, 8);
+    fitCamera();
+    snapFrame = true;
   }
 
   function reset() {
@@ -430,8 +545,10 @@ export function createScene(canvas, size) {
       s.rotation.set(0, 0, 0);
     }
     head.rotation.set(0, 0, 0);
-    headYaw = Math.PI / 2;
+    fwd.set(1, 0, 0);
+    headUp.set(0, 1, 0);
     camTarget.set(0, 0, 0);
+    snapFrame = true;
   }
 
   function explode() {
@@ -439,7 +556,16 @@ export function createScene(canvas, size) {
     shadow.visible = false;
     for (const m of [head, ...segs]) {
       if (!m.visible) continue;
-      m.userData.vel.set((Math.random() - 0.5) * 9, 4 + Math.random() * 7, (Math.random() - 0.5) * 9);
+      const v = m.userData.vel;
+      if (kind === 'cube') {
+        // Kuutiolla palat lentävät ulos kuution keskeltä katsoen.
+        v.copy(m.position).normalize().multiplyScalar(3 + Math.random() * 6);
+        v.x += (Math.random() - 0.5) * 5;
+        v.y += (Math.random() - 0.5) * 5;
+        v.z += (Math.random() - 0.5) * 5;
+      } else {
+        v.set((Math.random() - 0.5) * 9, 4 + Math.random() * 7, (Math.random() - 0.5) * 9);
+      }
     }
   }
 
@@ -451,8 +577,10 @@ export function createScene(canvas, size) {
     while (rocks.length < state.rocks.length) {
       const r = state.rocks[rocks.length];
       const m = new THREE.Mesh(rockGeo, rockMat);
-      m.position.set(wx(r.x), 0.62, wz(r.z));
-      m.rotation.y = Math.random() * Math.PI;
+      surf(r, P, N);
+      m.position.copy(P).addScaledVector(N, 0.62);
+      m.userData.base = new THREE.Quaternion().setFromUnitVectors(Y, N);
+      m.userData.spin = Math.random() * Math.PI;
       m.userData.born = time;
       scene.add(m);
       rocks.push(m);
@@ -461,16 +589,17 @@ export function createScene(canvas, size) {
       const k = Math.min(1, (time - m.userData.born) * 2.5);
       const e = 1 - Math.pow(1 - k, 3);
       m.scale.setScalar(e);
-      m.rotation.y += dt * 0.4;
+      m.userData.spin += dt * 0.4;
+      m.quaternion.copy(m.userData.base).multiply(tmpQ.setFromAxisAngle(Y, m.userData.spin));
     }
 
     if (exploding) {
       for (const m of [head, ...segs]) {
         if (!m.visible) continue;
         const v = m.userData.vel;
-        v.y -= 22 * dt;
+        if (kind === 'flat') v.y -= 22 * dt;
         m.position.addScaledVector(v, dt);
-        if (m.position.y < 0.45) {
+        if (kind === 'flat' && m.position.y < 0.45) {
           m.position.y = 0.45;
           v.y *= -0.5;
           v.x *= 0.8;
@@ -485,8 +614,6 @@ export function createScene(canvas, size) {
         const cur = snake[i];
         const old = prev[Math.min(i, prev.length - 1)];
         // Portaalissa pala kutistuu sisäänmenoon askeleen alkupuolella ja kasvaa ulostulosta loppupuolella.
-        let x;
-        let z;
         let warpScale = 1;
         const w = cur.warp;
         if (w && (old.x !== cur.x || old.z !== cur.z)) {
@@ -495,12 +622,15 @@ export function createScene(canvas, size) {
           const fz = t < 0.5 ? old.z : w.oz;
           const tx = t < 0.5 ? w.ix : cur.x;
           const tz = t < 0.5 ? w.iz : cur.z;
-          x = wx(fx + (tx - fx) * k);
-          z = wz(fz + (tz - fz) * k);
+          P.set(wx(fx + (tx - fx) * k), 0, wz(fz + (tz - fz) * k));
+          N.copy(Y);
           warpScale = 0.12 + 0.88 * (t < 0.5 ? 1 - k : k);
         } else {
-          x = wx(old.x + (cur.x - old.x) * t);
-          z = wz(old.z + (cur.z - old.z) * t);
+          // Reunan yli mentäessä pintapiste ja normaali liukuvat sivulta toiselle, jolloin pala kiertää särmän.
+          surf(old, P, N);
+          surf(cur, P2, N2);
+          P.lerp(P2, t);
+          N.lerp(N2, t).normalize();
         }
         const taper = 1 - 0.38 * Math.pow(i / Math.max(8, snake.length), 1.5);
         let bump = 0;
@@ -512,14 +642,16 @@ export function createScene(canvas, size) {
         const wobble = Math.sin(time * 6 - i * 0.7) * 0.03 + lift;
         if (i === 0) {
           shadow.visible = lift > 0.05;
-          shadow.position.set(x, 0.03, z);
-          shadow.material.opacity = 0.2 + 0.4 * Math.min(1, lift);
-          head.position.set(x, 0.62 + wobble, z);
+          shadow.position.copy(P).addScaledVector(N, 0.03);
+          shadow.quaternion.setFromUnitVectors(Y, N);
+          shadowMesh.material.opacity = 0.2 + 0.4 * Math.min(1, lift);
+          head.position.copy(P).addScaledVector(N, 0.62 + wobble);
+          headUp.copy(N);
           head.scale.setScalar((1 + bump * 0.5 + lift * 0.22) * warpScale);
         } else {
           const m = seg(i);
           m.visible = true;
-          m.position.set(x, 0.5 + wobble, z);
+          m.position.copy(P).addScaledVector(N, 0.5 + wobble);
           m.scale.setScalar((taper + bump + lift * 0.22) * warpScale);
         }
       }
@@ -529,34 +661,46 @@ export function createScene(canvas, size) {
       if (snake.length > 1) {
         const a = snake[0];
         const b = prev[0];
-        const dx = a.warp ? a.x - a.warp.ox : a.x - b.x;
-        const dz = a.warp ? a.z - a.warp.oz : a.z - b.z;
-        if (dx || dz) {
-          const target = Math.atan2(dx, dz);
-          let diff = target - headYaw;
-          diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-          headYaw += diff * Math.min(1, dt * 18);
+        if (kind === 'cube') {
+          surf(b, P, N);
+          surf(a, P2, N2);
+          tmpV.subVectors(P2, P);
+        } else {
+          tmpV.set(a.warp ? a.x - a.warp.ox : a.x - b.x, 0, a.warp ? a.z - a.warp.oz : a.z - b.z);
         }
-        head.rotation.y = headYaw;
+        if (tmpV.lengthSq() > 0) fwd.copy(tmpV);
+        // Pää katsoo kulkusuuntaan pinnan myötäisesti ja sen päälaki osoittaa pinnasta ulos.
+        tmpV.copy(fwd).addScaledVector(headUp, -fwd.dot(headUp));
+        if (tmpV.lengthSq() > 1e-6) {
+          tmpV.normalize();
+          headRight.crossVectors(headUp, tmpV);
+          headQ.setFromRotationMatrix(headBasis.makeBasis(headRight, headUp, tmpV));
+          head.quaternion.slerp(headQ, Math.min(1, dt * 18));
+        }
       }
     }
 
     // Ruoka ja bonus
     if (state.food) {
       food.visible = true;
-      food.position.set(wx(state.food.x), 0.6 + Math.sin(time * 3) * 0.12, wz(state.food.z));
+      surf(state.food, P, N);
+      food.position.copy(P);
+      food.quaternion.setFromUnitVectors(Y, N);
+      foodCore.position.y = 0.6 + Math.sin(time * 3) * 0.12;
       foodCore.rotation.x = time * 1.3;
       foodCore.rotation.y = time * 1.9;
       const r = 1 + Math.sin(time * 4) * 0.18;
       foodRing.scale.set(r, r, 1);
-      foodRing.position.y = -food.position.y + 0.06;
     } else {
       food.visible = false;
     }
     if (state.bonus) {
       const low = state.bonus.ttl < 14;
       bonus.visible = !low || Math.floor(time * 9) % 2 === 0;
-      bonus.position.set(wx(state.bonus.x), 0.75 + Math.sin(time * 4) * 0.15, wz(state.bonus.z));
+      surf(state.bonus, P, N);
+      bonus.position.copy(P);
+      bonus.quaternion.setFromUnitVectors(Y, N);
+      bonusCore.position.y = 0.75 + Math.sin(time * 4) * 0.15;
       bonusCore.rotation.y = time * 2.5;
       bonusCore.rotation.x = time * 1.1;
     } else {
@@ -598,27 +742,57 @@ export function createScene(canvas, size) {
     // Lähennetty kamera seuraa päätä tiiviimmin, jotta mato pysyy kuvassa.
     const follow = Math.min(1, 0.22 + Math.max(0, 1 - userZoom) * 1.4);
     if (!exploding) {
-      camTarget.x += (head.position.x * follow - camTarget.x) * Math.min(1, dt * 3);
-      camTarget.z += (head.position.z * follow - camTarget.z) * Math.min(1, dt * 3);
+      if (kind === 'cube') {
+        tmpV.copy(head.position).multiplyScalar(Math.min(0.9, 0.12 + Math.max(0, 1 - userZoom) * 1.2));
+      } else {
+        tmpV.set(head.position.x * follow, 0, head.position.z * follow);
+      }
+      camTarget.lerp(tmpV, Math.min(1, dt * 3));
     }
+
+    // Kuutiolla kameran kehys seuraa pään sivua ja kääntyy pehmeästi, kun pää ylittää reunan.
+    if (kind === 'cube' && state.frame) {
+      uT.copy(state.frame.u);
+      nT.copy(state.frame.n);
+    } else {
+      uT.set(0, 0, -1);
+      nT.set(0, 1, 0);
+    }
+    const fk = snapFrame ? 1 : Math.min(1, dt * 5);
+    snapFrame = false;
+    nS.lerp(nT, fk);
+    if (nS.lengthSq() < 1e-4) nS.copy(nT);
+    nS.normalize();
+    uS.lerp(uT, fk).addScaledVector(nS, -uS.dot(nS));
+    if (uS.lengthSq() < 1e-4) uS.copy(uT).addScaledVector(nS, -uT.dot(nS));
+    uS.normalize();
+    rS.crossVectors(uS, nS);
+
     shakeAmount = Math.max(0, shakeAmount - dt * 2.2);
     const sh = shakeAmount * shakeAmount;
     const yaw = userYaw + Math.sin(time * 0.25) * 0.008;
     const elev = THREE.MathUtils.clamp(camElev + userTilt, 0.3, 1.48);
     const dist = camDist * userZoom;
-    camera.position.set(
-      camTarget.x + Math.sin(yaw) * Math.cos(elev) * dist + (Math.random() - 0.5) * sh,
-      Math.sin(elev) * dist + (Math.random() - 0.5) * sh,
-      camTarget.z + Math.cos(yaw) * Math.cos(elev) * dist + (Math.random() - 0.5) * sh
-    );
-    camera.lookAt(camTarget.x, 0, camTarget.z);
+    camera.position
+      .copy(camTarget)
+      .addScaledVector(nS, Math.sin(elev) * dist)
+      .addScaledVector(uS, -Math.cos(yaw) * Math.cos(elev) * dist)
+      .addScaledVector(rS, Math.sin(yaw) * Math.cos(elev) * dist);
+    camera.position.x += (Math.random() - 0.5) * sh;
+    camera.position.y += (Math.random() - 0.5) * sh;
+    camera.position.z += (Math.random() - 0.5) * sh;
+    camera.up.copy(nS);
+    camera.lookAt(camTarget);
+    // Kuutiolla päävalo tulee kameran suunnasta, jotta katsottava sivu on aina valaistu.
+    if (kind === 'cube') sun.position.copy(camera.position);
 
     composer.render();
   }
 
   const v = new THREE.Vector3();
-  function project(x, z) {
-    v.set(wx(x), 1, wz(z)).project(camera);
+  function project(cell) {
+    surf(cell, P, N);
+    v.copy(P).add(N).project(camera);
     return { x: ((v.x + 1) / 2) * width, y: ((1 - v.y) / 2) * height };
   }
 
@@ -631,6 +805,7 @@ export function createScene(canvas, size) {
     burst,
     explode,
     project,
+    setMode,
     orbit,
     zoom,
     resetView,
