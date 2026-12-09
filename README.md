@@ -2,6 +2,8 @@
 
 Kolmiulotteinen matopeli selaimeen. Mato syö hehkuvia palloja neonhehkuisella laudalla, kasvaa ja väistää seiniä, kristalliesteitä ja omaa häntäänsä. Peli toimii puhelimella pyyhkäisemällä ja tietokoneella näppäimistöllä.
 
+Peliä voi pelata osoitteessa https://markomanninen.github.io/3dmato/.
+
 ## Ominaisuudet
 
 - Three.js piirtää laudan, madon, hehkun, hiukkaspurskeet ja kameran tärähdykset.
@@ -40,3 +42,11 @@ Kansioon [src/audio-files](src/audio-files/) pudotettu äänitiedosto korvaa sam
 Pelin säännöt ovat tiedostossa [src/logic.js](src/logic.js) erillään grafiikasta ja äänestä, ja niiden testit ajetaan komennolla `npm test`.
 
 Push-koukku ajaa testit ja käännöksen Docker-kontissa työnnettävän commitin puhtaasta viennistä. Koukku otetaan käyttöön kerran komennolla `git config core.hooksPath .githooks`, ja saman tarkistuksen voi ajaa käsin komennolla `scripts/test.sh`.
+
+## Julkaisu
+
+Työnkulku [pages.yml](.github/workflows/pages.yml) kääntää pelin ja julkaisee sen GitHub Pagesiin, kun pelin koodi muuttuu `main`-haarassa.
+
+## Lisenssi
+
+Peli on julkaistu MIT-lisenssillä, jonka teksti on tiedostossa [LICENSE](LICENSE).
