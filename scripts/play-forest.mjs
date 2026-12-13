@@ -27,8 +27,10 @@ function goals(s) {
 }
 
 // Laske reitti uudelleen liikkeen jälkeen. Hännän ruudut vapautuvat jonossa.
-export function plan(s, bias = 0) {
-  const wanted = new Set(goals(s).map(cellId));
+export function plan(s, bias = 0, targetOrder = null) {
+  const available = goals(s);
+  const selected = targetOrder?.find(target => available.includes(target));
+  const wanted = new Set((selected ? [selected] : available).map(cellId));
   const blocked = new Set(s.rocks.filter(r => !r.cleared).map(cellId));
   const release = new Int16Array(400);
   s.snake.forEach((p,i) => { if (!p.air) release[cellId(p)] = s.snake.length-i; });
@@ -63,9 +65,14 @@ export function solve(level, seed, room) {
   for (let attempt=0; attempt<32; attempt++) {
     const state = createForest(level,seed,room);
     const route = [];
+    // Vesipisaran lähestymissuunta riippuu edellisestä toimituksesta.
+    // Vaihda keräysjärjestystä, jos lähimmän kohteen valinta jää silmukkaan.
+    const targetOrder = state.task === 'spring' && !state.rule && attempt >= 12
+      ? state.targets.slice(attempt % state.targets.length).concat(state.targets.slice(0, attempt % state.targets.length))
+      : null;
     while (!state.complete && state.alive && route.length<550) {
       const turnOrder = attempt < 4 ? attempt : (attempt + Math.floor(route.length / (attempt - 3))) % 4;
-      let action = plan(state, turnOrder);
+      let action = plan(state, turnOrder, targetOrder);
       // Kokeile turvallista kiertotietä, jos ahne reititys jää silmukkaan.
       if (attempt >= 12 && route.length % (attempt - 7) === 0) {
         const dirs = directions.filter(dir => dir !== state.dir && dir !== directions[directions.indexOf(state.dir) ^ 1]);

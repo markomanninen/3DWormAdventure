@@ -375,3 +375,7 @@ test('Liikkuva allas tai lyhty vaihtuu toimituksessa ja palaa kelauksessa', () =
     assert.equal(saved.progress,0);
   }
 });
+
+test('Lyhtymetsän vesiaukio läpäistään siemenellä 3199', () => {
+  replay(createForest(3, 3199, 3));
+});
