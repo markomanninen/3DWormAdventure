@@ -175,6 +175,8 @@ export function step(state) {
     events.push({ type: 'eat', ...c, points, combo: (state.eaten - 1) % FOODS_PER_LEVEL });
     state.food = null;
 
+    // Seikkailussa kenttä määrää seuraavan kohteen ja vaikeuden.
+    if (state.adventure) return events;
     if (state.eaten % FOODS_PER_LEVEL === 0) {
       state.level++;
       state.jumps = Math.min(MAX_JUMPS, state.jumps + 1);

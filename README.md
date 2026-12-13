@@ -1,27 +1,21 @@
-# Mato 3D
+# 3D Worm Adventure
 
-Kolmiulotteinen matopeli selaimeen. Mato syö hehkuvia palloja, kasvaa ja väistää kristalliesteitä ja omaa häntäänsä. Pelitiloja on kaksi, tasainen lauta ja kuution pinta, ja tila valitaan päävalikosta. Peli toimii puhelimella pyyhkäisemällä ja tietokoneella näppäimistöllä.
+Paikallinen kuuden kentän seikkailu perustuu [Mato 3D](https://markomanninen.github.io/3dmato/) -pelin versioon `faea84b`. Jokainen kenttä alkaa kolmen palan madolla. Liikeväli pysyy kentässä vakiona, myös viidennen pallon jälkeen. Epäonnistuneen kentän voi yrittää uudelleen heti.
 
-Peliä voi pelata osoitteessa https://markomanninen.github.io/3dmato/.
-
-## Pelitilat
-
-| Tila | Kenttä | Erityistä |
+| Kenttä | Tehtävä | Aika ruutua kohti |
 | --- | --- | --- |
-| Lauta | 20 × 20 ruudun tasainen lauta, jota seinät rajaavat | Seinän aukot tasoilla kaksi ja neljä, portaalipari tasolta kolme alkaen |
-| Kuutio | Kuution kuusi sivua, joista jokaisella on 8 × 8 ruutua | Mato kulkee reunan yli seuraavalle sivulle, kamera kääntyy mukana ja ruoasta nousee valosäde, joka näkyy kuution takaa |
+| Valopuutarha | Kerää viisi palloa. | 195 ms |
+| Kristallilaakso | Kerää kuusi palloa kristallirivien keskeltä. | 180 ms |
+| Kaksi väylää | Käytä molempia erivärisiä seinäaukkoja. | 185 ms |
+| Loikkarata | Ylitä kolme kristallia ja laskeudu turvallisesti. Hyppyjä on rajattomasti. | 200 ms |
+| Kaksoisportti | Käytä kumpaakin portaalia sisäänkäyntinä. | 175 ms |
+| Kuusi taivasta | Seuraa valosädettä ja kerää pallo kuution jokaiselta sivulta. | 205 ms |
 
-Kummallakin tilalla on oma ennätyksensä.
+Ensimmäisen läpäisyn jälkeen valikosta voi palata aiempiin kenttiin. Selain muistaa avatut kentät samalla sivustolla avaimella `3dworm-adventure.completed`. Kentän keskeneräinen yritys ei tallennu. Viimeisen kentän jälkeen voi aloittaa alusta tai valita minkä tahansa kentän.
 
-## Ominaisuudet
+## Pelaaminen
 
-- Three.js piirtää laudan, madon, hehkun, hiukkaspurskeet ja kameran tärähdykset.
-- Mato hyppää yhden ruudun yli esteen tai oman häntänsä. Hyppyjä on rajallinen varasto, joka täyttyy tasoista ja bonuksista.
-- Laudalla tasoilla kaksi ja neljä seiniin aukeaa aukkopari, josta pääsee vastakkaiselle reunalle.
-- Laudalla tasolla kolme ilmestyy portaalipari, joka vie madon parin viereen samaan suuntaan.
-- Kuvakulmaa voi kääntää, kallistaa ja lähentää, ja ohjaus seuraa käännettyä näkymää.
-- Päävalikon takana mato pelaa itsekseen.
-- Musiikki ja tehosteet syntyvät selaimessa syntetisaattorilla, ja ne voi korvata omilla äänitiedostoilla.
+Ohjaa matoa ja varo omaa häntääsi. Hyppy ylittää yhden ruudun. Muissa kentissä kuin Loikkaradalla on kolme hyppyä. Laudalla seinään osuminen päättää yrityksen, kuutiolla kamera kääntyy automaattisesti reunan yli. Kameran voi palauttaa taukovalikosta.
 
 ## Ohjaus
 
@@ -48,7 +42,7 @@ Kansioon [src/audio-files](src/audio-files/) pudotettu äänitiedosto korvaa sam
 
 ## Testit
 
-Laudan säännöt ovat tiedostossa [src/logic.js](src/logic.js) ja kuution säännöt tiedostossa [src/cube.js](src/cube.js) erillään grafiikasta ja äänestä, ja niiden testit ajetaan komennolla `npm test`.
+Kenttien tehtävät ja eteneminen ovat tiedostossa [src/adventure.js](src/adventure.js). Laudan säännöt ovat tiedostossa [src/logic.js](src/logic.js) ja kuution säännöt tiedostossa [src/cube.js](src/cube.js) erillään grafiikasta ja äänestä, ja niiden testit ajetaan komennolla `npm test`.
 
 Push-koukku ajaa testit ja käännöksen Docker-kontissa työnnettävän commitin puhtaasta viennistä. Koukku otetaan käyttöön kerran komennolla `git config core.hooksPath .githooks`, ja saman tarkistuksen voi ajaa käsin komennolla `scripts/test.sh`.
 

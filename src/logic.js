@@ -95,7 +95,7 @@ export function queueJump(state) {
 // mahtuu ilmassa kaartuvan hännän ali. Seinä pysäyttää aina.
 function blocked(state, x, z, ignoreTail, air = false) {
   if (x < 0 || z < 0 || x >= state.size || z >= state.size) return 'wall';
-  if (!air) for (const r of state.rocks) if (r.x === x && r.z === z) return 'rock';
+  if (!air) for (const r of state.rocks) if (!r.cleared && r.x === x && r.z === z) return 'rock';
   const n = state.snake.length - (ignoreTail ? 1 : 0);
   for (let i = 0; i < n; i++) {
     const c = state.snake[i];
@@ -208,6 +208,8 @@ export function step(state) {
     events.push({ type: 'eat', x: nx, z: nz, points, combo: (state.eaten - 1) % FOODS_PER_LEVEL });
     state.food = null;
 
+    // Seikkailussa kenttä määrää seuraavan kohteen ja vaikeuden.
+    if (state.adventure) return events;
     if (state.eaten % FOODS_PER_LEVEL === 0) {
       state.level++;
       state.jumps = Math.min(MAX_JUMPS, state.jumps + 1);

@@ -1,8 +1,8 @@
 # Äänitiedostot
 
-Peli soittaa jokaisen äänen ensin selaimessa syntetisoituna. Kun tähän kansioon tulee alla olevan nimen mukainen tiedosto, peli soittaa sen syntetisoidun äänen tilalla. Päätteeksi käy mp3, wav, ogg tai m4a, ja muut äänet jatkavat syntetisoituina, kunnes saavat oman tiedostonsa.
+Pelin Suno-äänistä on kaksi versiota. Esimerkiksi `jump.wav` on A ja `jump-b.wav` on B. Peli arpoo ensimmäisen ja vuorottelee sen jälkeen. Tehosteet ovat lyhyiksi leikattuja WAV-tiedostoja. Synteesi toimii varalla.
 
-## Tehosteet ElevenLabsilla
+## Tehosteet
 
 | Tiedoston nimi | Milloin ääni soi | Sopiva kesto |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Peli soittaa jokaisen äänen ensin selaimessa syntetisoituna. Kun tähän kansi
 | `die` | Mato törmää | noin 1 s |
 | `pause` | Peli pysähtyy tauolle | noin 0,2 s |
 
-Syntetisoitu `eat` nousee sävelkorkeudessa jokaisella pallolla tason sisällä. Tiedostosta soitettu `eat` soi aina samana.
+Syntetisoitu `eat` nousee sävelkorkeudessa jokaisella pallolla tason sisällä. Myös WAV-version sävelkorkeus nousee hieman syömissarjan aikana.
 
 ## Musiikki Sunolla
 
@@ -26,5 +26,6 @@ Syntetisoitu `eat` nousee sävelkorkeudessa jokaisella pallolla tason sisällä.
 | --- | --- | --- |
 | `music-menu` | Päävalikko | Rauhallinen tausta ilman rumpuja, 84 iskua minuutissa, sointukierto Am, F, C, G |
 | `music-game` | Peli | Synteettinen basso, arpeggio ja rummut, 108 iskua minuutissa, sama sointukierto |
+| `music-cube` | Kuutiopeli | Sama synteesi kuin laudalla |
 
-Peli toistaa musiikkitiedostoa silmukkana, joten kappaleen loppu kannattaa leikata niin, että se jatkuu saumatta alkuun. Syntetisoitu pelimusiikki nopeutuu tason mukana, ja tiedostosta soitettu kappale pysyy samassa tempossa.
+Kunkin tilan kaksi MP3-tiedostoa soivat vuorotellen. Selain suoratoistaa nykyistä kappaletta. Tauolta jatketaan samasta kohdasta. Musiikkitiedostot soivat omassa tempossaan. Alkuperäiset WAV-tiedostot ovat paikallisessa kansiossa `suno-originals/`.

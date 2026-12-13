@@ -8,7 +8,7 @@ for (const [path, url] of Object.entries(found)) {
 }
 
 export const SFX_NAMES = ['start', 'turn', 'jump', 'land', 'portal', 'eat', 'bonus-spawn', 'bonus', 'level', 'die', 'pause'];
-export const MUSIC_NAMES = ['music-menu', 'music-game'];
+export const MUSIC_NAMES = ['music-menu', 'music-game', 'music-cube'];
 
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 
@@ -28,7 +28,7 @@ const MELODY = [
 
 function stored(name, fallback) {
   try {
-    const v = localStorage.getItem('mato3d.' + name);
+    const v = localStorage.getItem('3dworm-adventure.' + name);
     return v === null ? fallback : v === '1';
   } catch {
     return fallback;
@@ -45,8 +45,20 @@ export function createAudio() {
   let level = 1;
   let stepIndex = 0;
   let nextTime = 0;
-  let loopSource = null;
-  let loopMode = null;
+  const lastVariant = new Map();
+  let player = null;
+  let track = null;
+  let streaming = false;
+  let suspended = false;
+
+  function choose(name, available) {
+    const options = [name, name + '-b'].filter(key => available[key]);
+    if (options.length < 2) return options[0];
+    const last = lastVariant.get(name);
+    const key = last ? options.find(k => k !== last) : options[Math.floor(Math.random() * 2)];
+    lastVariant.set(name, key);
+    return key;
+  }
 
   function init() {
     if (ctx) {
@@ -76,12 +88,12 @@ export function createAudio() {
     for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
 
     for (const [name, url] of Object.entries(fileUrls)) {
+      if (name.startsWith('music-')) continue;
       fetch(url)
         .then((r) => r.arrayBuffer())
         .then((b) => ctx.decodeAudioData(b))
         .then((buf) => {
           buffers[name] = buf;
-          if (name === 'music-' + mode) applyMusic();
         })
         .catch(() => {});
     }
@@ -191,9 +203,11 @@ export function createAudio() {
   function sfx(name, arg) {
     if (!ctx || !sfxOn) return;
     const t = ctx.currentTime + 0.005;
-    if (buffers[name]) {
+    const key = choose(name, buffers);
+    if (key) {
       const src = ctx.createBufferSource();
-      src.buffer = buffers[name];
+      src.buffer = buffers[key];
+      if (name === 'eat') src.detune.value = (arg ?? 0) * 55;
       src.connect(sfxBus);
       src.start(t);
     } else if (synth[name]) {
@@ -256,7 +270,7 @@ export function createAudio() {
   }
 
   function tick() {
-    if (!ctx || !mode || loopSource || ctx.state !== 'running') return;
+    if (!ctx || !mode || streaming || ctx.state !== 'running') return;
     if (nextTime < ctx.currentTime) nextTime = ctx.currentTime + 0.06;
     while (nextTime < ctx.currentTime + 0.14) {
       scheduleStep(stepIndex, nextTime);
@@ -265,24 +279,43 @@ export function createAudio() {
     }
   }
 
+  // Selain suoratoistaa vain nykyisen kappaleen. Tauko säilyttää toistokohdan.
   function applyMusic() {
     if (!ctx) return;
-    const wanted = mode && buffers['music-' + mode] ? mode : null;
-    if (loopSource && loopMode !== wanted) {
-      loopSource.stop();
-      loopSource = null;
+    if (!mode || !musicOn || suspended) {
+      player?.pause();
+      streaming = false;
+      return;
     }
-    if (wanted && !loopSource) {
-      loopSource = ctx.createBufferSource();
-      loopSource.buffer = buffers['music-' + wanted];
-      loopSource.loop = true;
-      loopSource.connect(musicBus);
-      loopSource.start();
-      loopMode = wanted;
+    const name = 'music-' + mode;
+    if (!track || track.name !== name) {
+      player?.pause();
+      const key = choose(name, fileUrls);
+      if (!key) {
+        track = null;
+        streaming = false;
+        return;
+      }
+      if (!player) {
+        player = new Audio();
+        ctx.createMediaElementSource(player).connect(musicBus);
+        player.onended = () => {
+          track = null;
+          applyMusic();
+        };
+      }
+      track = { name, key };
+      player.src = fileUrls[key];
     }
+    const current = track;
+    streaming = true;
+    player.play().catch(error => {
+      if (current === track && error.name !== 'AbortError') streaming = false;
+    });
   }
 
-  function music(next) {
+  function music(next, paused = false) {
+    if (!next && !paused) track = null;
     if (mode === next) return;
     mode = next;
     stepIndex = 0;
@@ -292,7 +325,7 @@ export function createAudio() {
 
   function save(name, on) {
     try {
-      localStorage.setItem('mato3d.' + name, on ? '1' : '0');
+      localStorage.setItem('3dworm-adventure.' + name, on ? '1' : '0');
     } catch {}
   }
 
@@ -310,6 +343,7 @@ export function createAudio() {
     setMusicOn(on) {
       musicOn = on;
       save('music', on);
+      applyMusic();
       if (ctx) musicBus.gain.setTargetAtTime(on ? 0.55 : 0, ctx.currentTime, 0.05);
     },
     setSfxOn(on) {
@@ -317,7 +351,15 @@ export function createAudio() {
       save('sfx', on);
       if (ctx) sfxBus.gain.setTargetAtTime(on ? 0.9 : 0, ctx.currentTime, 0.02);
     },
-    suspend: () => ctx && ctx.suspend(),
-    resume: () => ctx && ctx.resume(),
+    suspend() {
+      suspended = true;
+      applyMusic();
+      ctx?.suspend();
+    },
+    resume() {
+      suspended = false;
+      ctx?.resume();
+      applyMusic();
+    },
   };
 }

@@ -1,6 +1,5 @@
-import * as flat from './logic.js';
-import * as cube from './cube.js';
-import { queueDir, queueJump, stepInterval } from './logic.js';
+import { stages, createStage, stepStage, objective } from './adventure.js';
+import { queueDir, queueJump } from './logic.js';
 import { createScene } from './scene.js';
 import { createAudio } from './audio.js';
 
@@ -17,23 +16,26 @@ const touch = matchMedia('(pointer: coarse)').matches;
 let game;
 let prev;
 let acc = 0;
-let mode = 'menu'; // menu, playing, paused, dying, over
+let mode = 'menu'; // menu, playing, paused, dying, over, celebrating
 let timer = 0;
 
-// Pelitila on tasainen lauta tai kuution pinta. Valinta ja kummankin tilan ennätys säilyvät selaimessa.
-let variant = localStorage.getItem('mato3d.variant') === 'cube' ? 'cube' : 'flat';
-const rules = () => (variant === 'cube' ? cube : flat);
-const bestKey = () => (variant === 'cube' ? 'mato3d.best.cube' : 'mato3d.best');
-let best = Number(localStorage.getItem(bestKey()) || 0);
+const saveKey = '3dworm-adventure.completed';
+let completed = Number(localStorage.getItem(saveKey));
+if (!Number.isInteger(completed) || completed < 0 || completed > stages.length) completed = 0;
+let index = completed % stages.length;
+let ready = 0;
+const stage = () => stages[index];
+const music = () => stage().cube ? 'cube' : 'game';
 
 function snapshot() {
   prev = game.snake.map((c) => ({ ...c }));
 }
 
 function newGame() {
-  game = variant === 'cube' ? cube.createCubeGame({ size: CUBE_SIZE }) : flat.createGame({ size: SIZE });
-  best = Number(localStorage.getItem(bestKey()) || 0);
-  view.setMode(variant);
+  game = createStage(index);
+  document.documentElement.style.setProperty('--accent', stage().color);
+  view.setMode(stage().cube ? 'cube' : 'flat', stage().color);
+  ready = mode === 'playing' ? 1200 : 0;
   snapshot();
   acc = 0;
   view.reset();
@@ -52,9 +54,12 @@ function setText(el, value) {
 
 function updateHud() {
   setText($('score'), game.score);
-  setText($('level'), game.level);
-  setText($('jumps'), game.jumps);
-  $('best').textContent = best;
+  setText($('level'), game.level + '/' + stages.length);
+  setText($('jumps'), game.jumps === Infinity ? '∞' : game.jumps);
+  setText($('progress'), game.progress + '/' + game.target);
+  const goal = objective(game);
+  if ($('goal').textContent !== goal) $('goal').textContent = goal;
+  $('hud').hidden = $('mission').hidden = mode !== 'playing';
   $('pauseBtn').hidden = mode !== 'playing';
 }
 
@@ -79,45 +84,63 @@ function popup(cell, text, gold) {
 
 // Valikot
 
+function briefing(i) {
+  const field = stages[i];
+  const dots = stages.map((_, n) =>
+    '<i class="' + (n === i ? 'current' : n < completed ? 'done' : '') + '"></i>'
+  ).join('');
+  return '<div class="route" aria-hidden="true">' + dots + '</div>' +
+    '<p class="chapter">Kenttä ' + (i + 1) + ' / ' + stages.length + ' · ' + field.name + '</p>' +
+    '<p>' + field.goal + '.</p>' +
+    (field.task === 'jump' ? '<p>Hyppää juuri ennen kristallia. Hyppyjä on rajattomasti.</p>' : '') +
+    (field.cube ? '<p>Reunan yli pääsee suoraan. Valosäde osoittaa seuraavan pallon.</p>' : '');
+}
+
+function launch(i) {
+  index = i;
+  startGame();
+}
+
 const MODALS = {
   menu: () => ({
-    title: 'MATO 3D',
-    body:
-      '<div class="modes" role="group" aria-label="Pelitila">' +
-      '<button type="button" class="mode" data-variant="flat" aria-pressed="' + (variant === 'flat') + '">Lauta</button>' +
-      '<button type="button" class="mode" data-variant="cube" aria-pressed="' + (variant === 'cube') + '">Kuutio</button>' +
-      '</div><p>' +
-      (variant === 'cube'
-        ? 'Mato kiertää kuution kuutta sivua ja kulkee reunan yli seuraavalle sivulle. Seiniä ei ole, mutta esteitä tulee enemmän.'
-        : 'Syö hehkuvia palloja, kasva ja väistä seinät, esteet ja oma häntäsi. Portaalit ja seinän aukot vievät toiselle puolelle lautaa.') +
-      '</p><p>' +
-      (touch
-        ? 'Ohjaa pyyhkäisemällä ja hyppää napauttamalla. Hyppy vie yhden ruudun yli, ja uusia hyppyjä saat tasoista ja bonuksista. Kahdella sormella lähennät, käännät ja kallistat kuvakulmaa.'
-        : 'Ohjaa nuolinäppäimillä tai näppäimillä WASD. Välilyönti hyppää yhden ruudun yli, ja uusia hyppyjä saat tasoista ja bonuksista. P pysäyttää pelin. Rulla lähentää, ja hiiren oikea painike tai Q ja E kääntävät kuvakulmaa.') +
-      '</p>',
-    actions: [['Aloita peli', startGame]],
+    title: '3D Worm Adventure',
+    body: briefing(index) + '<p class="controls">' +
+      (touch ? 'Pyyhkäise ohjataksesi · Napauta hypätäksesi' : 'Nuolet tai WASD · Välilyönti hyppää · P pysäyttää') + '</p>',
+    actions: [[index ? 'Jatka seikkailua' : 'Aloita seikkailu', startGame],
+      ...(completed ? [['Valitse kenttä', () => showModal('map'), 'ghost']] : [])],
+  }),
+  map: () => ({
+    title: 'Kentät',
+    body: '<p>Läpäisty ' + completed + ' / ' + stages.length + '</p>',
+    actions: [...stages.slice(0, completed + 1).map((field, i) =>
+      [(i + 1) + ' · ' + field.name + (i < completed ? ' ✓' : ''), () => launch(i), i === index ? '' : 'ghost']),
+      ['Takaisin', toMenu, 'ghost']],
   }),
   paused: () => ({
     title: 'Tauko',
-    body: '<p>Peli odottaa sinua.</p>',
+    body: briefing(index),
     actions: [
       ['Jatka', resume],
+      ['Aloita kenttä alusta', startGame, 'ghost'],
       ['Palauta kuvakulma', () => view.resetView(), 'ghost'],
-      ['Lopeta peli', toMenu, 'ghost'],
-    ],
-  }),
-  over: () => ({
-    title: 'Peli päättyi',
-    body:
-      '<p>Pisteesi</p><p class="big">' +
-      game.score +
-      '</p>' +
-      (game.score > 0 && game.score >= best ? '<p class="record">Uusi ennätys!</p>' : '<p>Ennätys on ' + best + '.</p>'),
-    actions: [
-      ['Pelaa uudelleen', startGame],
       ['Päävalikko', toMenu, 'ghost'],
     ],
   }),
+  over: () => ({
+    title: 'Törmäys',
+    body: '<p>' + stage().name + ' · ' + game.progress + ' / ' + game.target + '</p><p>' + objective(game) + '.</p>',
+    actions: [['Yritä uudelleen', startGame], ['Päävalikko', toMenu, 'ghost']],
+  }),
+  complete: () => {
+    const last = index === stages.length - 1;
+    return {
+      title: last ? 'Seikkailu läpi!' : 'Kenttä läpi!',
+      body: '<p>' + stage().name + ' · ' + game.score + ' pistettä</p>' +
+        (last ? '<p>Kaikki kuusi kenttää on suoritettu.</p>' : briefing(index + 1)),
+      actions: [[last ? 'Pelaa alusta' : 'Seuraava kenttä', () => launch(last ? 0 : index + 1)],
+        ['Päävalikko', toMenu, 'ghost']],
+    };
+  },
 };
 
 let escapeAction = null;
@@ -139,18 +162,7 @@ function showModal(kind) {
     });
     actions.append(b);
   }
-  for (const b of $('modalBody').querySelectorAll('.mode')) {
-    b.addEventListener('click', () => {
-      audio.init();
-      if (b.dataset.variant === variant) return;
-      variant = b.dataset.variant;
-      localStorage.setItem('mato3d.variant', variant);
-      clearTimeout(timer);
-      newGame();
-      showModal('menu');
-    });
-  }
-  escapeAction = kind === 'paused' ? resume : kind === 'over' ? toMenu : null;
+  escapeAction = kind === 'paused' ? resume : kind === 'menu' ? null : toMenu;
   $('modal').hidden = false;
   actions.firstChild.focus({ preventScroll: true });
 }
@@ -184,13 +196,15 @@ function startGame() {
   hideModal();
   mode = 'playing';
   newGame();
+  banner(stage().name);
   audio.sfx('start');
-  audio.music('game');
+  audio.music(music());
 }
 
 function toMenu() {
   clearTimeout(timer);
   mode = 'menu';
+  index = completed % stages.length;
   newGame();
   audio.music('menu');
   showModal('menu');
@@ -200,7 +214,7 @@ function pause() {
   if (mode !== 'playing') return;
   mode = 'paused';
   audio.sfx('pause');
-  audio.music(null);
+  audio.music(null, true);
   updateHud();
   showModal('paused');
 }
@@ -209,78 +223,57 @@ function resume() {
   if (mode !== 'paused') return;
   hideModal();
   mode = 'playing';
-  audio.music('game');
+  audio.music(music());
   updateHud();
 }
 
 function handle(events) {
-  const real = mode === 'playing';
   for (const e of events) {
     if (e.type === 'eat') {
       view.burst(e, 0xff2a6d, 46, 6);
       view.pulse();
-      if (real) {
-        audio.sfx('eat', e.combo);
-        popup(e, '+' + e.points);
-      }
+      audio.sfx('eat', e.combo);
+      popup(e, '+' + e.points);
     } else if (e.type === 'jump') {
       view.burst(e, 0x00e5ff, 18, 3);
-      if (real) audio.sfx('jump');
+      audio.sfx('jump');
     } else if (e.type === 'land') {
       view.burst(e, 0x5cff6a, 22, 4);
       view.shake(0.3);
-      if (real) audio.sfx('land');
+      audio.sfx('land');
     } else if (e.type === 'portal') {
       view.burst({ x: e.ix, z: e.iz }, 0xffa040, 26, 4);
       view.burst({ x: e.ox, z: e.oz }, 0x58a8ff, 26, 4);
-      if (real) audio.sfx('portal');
-    } else if (e.type === 'gate' || e.type === 'portals') {
-      view.flashWalls(0.4);
-    } else if (e.type === 'bonus') {
-      view.burst(e, 0xffc400, 110, 9);
-      view.pulse();
-      view.shake(0.5);
-      if (real) {
-        audio.sfx('bonus');
-        popup(e, '+' + e.points, true);
-      }
-    } else if (e.type === 'bonusSpawn') {
-      view.burst(e, 0xffc400, 24, 3);
-      if (real) audio.sfx('bonus-spawn');
-    } else if (e.type === 'level') {
-      view.flashWalls(0.6);
-      if (real) {
-        audio.setLevel(e.level);
-        audio.sfx('level');
-        banner('Taso ' + e.level);
-      }
-    } else if (e.type === 'die' || e.type === 'win') {
-      const h = game.snake[0];
-      view.burst(h, 0x5cff6a, 160, 10);
-      view.burst(h, 0xffffff, 40, 13);
+      audio.sfx('portal');
+    } else if (e.type === 'checkpoint') {
+      view.burst(e, 0xffc400, 55, 6);
+      audio.sfx('bonus');
+      popup(e, '+50', true);
+    } else if (e.type === 'complete') {
+      mode = 'celebrating';
+      completed = Math.max(completed, game.level);
+      localStorage.setItem(saveKey, String(completed));
+      view.flashWalls(0.7);
+      view.burst(game.snake[0], 0x5cff6a, 150, 8);
+      audio.music(null);
+      audio.sfx('level');
+      timer = setTimeout(() => showModal('complete'), 950);
+    } else if (e.type === 'die') {
+      mode = 'dying';
+      view.burst(game.snake[0], 0x5cff6a, 160, 10);
       view.explode();
       view.flashWalls(1);
-      view.shake(real ? 1.3 : 0.4);
-      if (real) {
-        audio.music(null);
-        audio.sfx('die');
-        if (navigator.vibrate) navigator.vibrate(120);
-        if (game.score > best) {
-          best = game.score;
-          localStorage.setItem(bestKey(), String(best));
-        }
-        mode = 'dying';
-        timer = setTimeout(() => {
-          mode = 'over';
-          updateHud();
-          showModal('over');
-        }, 1400);
-      } else {
-        timer = setTimeout(() => mode === 'menu' && newGame(), 1800);
-      }
+      view.shake(1.3);
+      audio.music(null);
+      audio.sfx('die');
+      if (navigator.vibrate) navigator.vibrate(120);
+      timer = setTimeout(() => {
+        mode = 'over';
+        showModal('over');
+      }, 1100);
     }
   }
-  if (real || mode === 'dying') updateHud();
+  updateHud();
 }
 
 // Ohjaus
@@ -431,18 +424,19 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  const interval = stepInterval(game.level);
-  if ((mode === 'playing' || mode === 'menu') && game.alive) {
+  const interval = stage().interval;
+  if (mode === 'playing' && ready > 0) {
+    ready = Math.max(0, ready - dt * 1000);
+  } else if (mode === 'playing') {
     acc += dt * 1000;
-    while (acc >= interval && game.alive && (mode === 'playing' || mode === 'menu')) {
+    while (acc >= interval && mode === 'playing') {
       acc -= interval;
-      if (mode === 'menu') queueDir(game, rules().autoDir(game));
       snapshot();
-      handle(rules().step(game));
+      handle(stepStage(game));
     }
   }
   const frozen = mode === 'paused';
-  view.render(frozen ? 0 : dt, game.alive ? Math.min(1, acc / interval) : 1, game, prev);
+  view.render(frozen ? 0 : dt, game.alive && !game.complete ? Math.min(1, acc / interval) : 1, game, prev);
   requestAnimationFrame(frame);
 }
 

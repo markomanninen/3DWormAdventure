@@ -467,7 +467,7 @@ export function createScene(canvas, size, cubeSize) {
   let userTilt = 0;
   let userZoom = 1;
   try {
-    const saved = JSON.parse(localStorage.getItem('mato3d.view') || 'null');
+    const saved = JSON.parse(localStorage.getItem('3dworm-adventure.view') || 'null');
     if (saved) {
       userYaw = Number(saved.yaw) || 0;
       userTilt = Number(saved.tilt) || 0;
@@ -489,7 +489,7 @@ export function createScene(canvas, size, cubeSize) {
   }
   function saveView() {
     try {
-      localStorage.setItem('mato3d.view', JSON.stringify({ yaw: userYaw, tilt: userTilt, zoom: userZoom }));
+      localStorage.setItem('3dworm-adventure.view', JSON.stringify({ yaw: userYaw, tilt: userTilt, zoom: userZoom }));
     } catch {}
   }
   // Montako neljänneskierrosta kamera on kääntynyt, ohjauksen sovittamista varten.
@@ -522,7 +522,10 @@ export function createScene(canvas, size, cubeSize) {
     camDist = Math.max(fitW, fitH);
   }
 
-  function setMode(next) {
+  function setMode(next, color) {
+    wallBase.set(color);
+    floorMat.emissive.set(color).multiplyScalar(0.6);
+    cubeMat.emissive.copy(floorMat.emissive);
     kind = next;
     const flat = kind === 'flat';
     floor.visible = outer.visible = wallGroup.visible = flat;
@@ -585,7 +588,8 @@ export function createScene(canvas, size, cubeSize) {
       scene.add(m);
       rocks.push(m);
     }
-    for (const m of rocks) {
+    for (const [i, m] of rocks.entries()) {
+      m.visible = !state.rocks[i].cleared;
       const k = Math.min(1, (time - m.userData.born) * 2.5);
       const e = 1 - Math.pow(1 - k, 3);
       m.scale.setScalar(e);
