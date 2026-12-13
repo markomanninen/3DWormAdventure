@@ -9,7 +9,7 @@ import * as forest from '../src/forest.js';
 import * as journey from '../src/journey.js';
 import { solve } from '../scripts/play-forest.mjs';
 
-function setup(storage, search = '?debug&training') {
+function setup(storage, search = '?debug&training', hostname = 'localhost') {
   const handlers = {};
   const elements = {};
   const noop = () => {};
@@ -29,7 +29,7 @@ function setup(storage, search = '?debug&training') {
     ...adventure, ...logic, ...forest, ...journey, createScene: () => services, createAudio: () => services,
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v) },
     document: { documentElement: element(), createElement: element, getElementById: k => elements[k], addEventListener: noop },
-    window: {}, location: { search }, URLSearchParams, matchMedia: () => ({}), navigator: {},
+    window: {}, location: { search, hostname }, URLSearchParams, matchMedia: () => ({}), navigator: {},
     addEventListener: (key,fn) => { handlers[key] = fn; },
     performance: { now: () => time }, requestAnimationFrame: fn => { frame = fn; },
     setTimeout: fn => { timeout = fn; }, clearTimeout: () => { timeout = undefined; },
@@ -269,4 +269,14 @@ test('Lukitun aukion voi testata ja läpäistä tallentamatta etenemistä', () =
   assert.equal(storage.size, 0);
   ui.click('Päävalikko');
   assert.equal(ui.state().level, 1);
+});
+
+test('Julkinen peli piilottaa paikalliset tilat ja ohittaa niiden URL-parametrit', () => {
+  const ui = setup(new Map(), '?debug&training&play', 'markomanninen.github.io');
+  assert.equal(ui.state, undefined);
+  assert.equal(ui.elements.modalTitle.textContent, '3D Worm Adventure');
+  ui.click('Kartta');
+  const labels = ui.elements.modalActions.children.map(button => button.textContent);
+  assert.ok(!labels.includes('Harjoittelu'));
+  assert.ok(!labels.includes('Testaa aukiota'));
 });

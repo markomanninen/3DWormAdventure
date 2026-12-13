@@ -13,6 +13,7 @@ const view = createScene(canvas, SIZE, CUBE_SIZE);
 const audio = createAudio();
 
 const params = new URLSearchParams(location.search);
+const localTools = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const touch = matchMedia('(pointer: coarse)').matches;
 
 let game;
@@ -33,7 +34,7 @@ try {
 }
 if (!Number.isInteger(completed) || completed < 0 || completed > stages.length) completed = 0;
 const journey = loadJourney(storage);
-let training = params.has('training');
+let training = localTools && params.has('training');
 let index = training ? completed % stages.length : journey.current;
 let result;
 let collision;
@@ -175,7 +176,10 @@ function forestMap() {
   return {
     title: 'Metsäreitit',
     body: '<p>Läpäisty ' + journey.completed + ' / ' + forestStages.length + ' · Pidä terho ja saat 250 pistettä, tai käytä se törmäyksessä ajan kelaamiseen.</p>',
-    actions: [...actions, ['Testaa aukiota', () => showModal('testFields'), 'ghost'], ['Harjoittelu', practice, 'ghost'], ['Arvo uusi metsä', () => showModal('shuffle'), 'ghost'], ['Takaisin', forestMenu, 'ghost']],
+    actions: [...actions, ...(localTools ? [
+      ['Testaa aukiota', () => showModal('testFields'), 'ghost'],
+      ['Harjoittelu', practice, 'ghost'],
+    ] : []), ['Arvo uusi metsä', () => showModal('shuffle'), 'ghost'], ['Takaisin', forestMenu, 'ghost']],
   };
 }
 
@@ -238,7 +242,7 @@ const MODALS = {
       '<p class="controls">' + (touch ? 'Pyyhkäise ohjataksesi · Napauta hypätäksesi' : 'Nuolet tai WASD · Välilyönti hyppää · P pysäyttää') +
       '</p><p class="controls">Marjasta saat yhden hypyn. Avoin portti hohtaa vihreänä.</p>',
     actions: [[index || checkpoint().room ? 'Jatka metsäretkeä' : 'Aloita metsäretki', () => forestStart(index)],
-      ['Kartta ja harjoittelu', () => showModal('forestMap'), 'ghost']],
+      [localTools ? 'Kartta ja harjoittelu' : 'Kartta', () => showModal('forestMap'), 'ghost']],
   } : ({
     title: 'Harjoittelu',
     body: briefing(index) + '<p class="controls">' +
@@ -663,10 +667,10 @@ function frame(now) {
 
 newGame();
 // Kehityskäyttöön. Osoitteen parametri debug antaa testiskriptille pääsyn pelitilaan.
-if (params.has('debug')) window.__game = () => game;
+if (localTools && params.has('debug')) window.__game = () => game;
 syncSwitches();
 audio.music('menu');
-if (params.has('play')) {
+if (localTools && params.has('play')) {
   startGame();
 } else {
   showModal('menu');
