@@ -1,3 +1,5 @@
+import { forestStages, missions, createForest, stepForest, forestGoal, exitOpen } from './forest.js';
+import { loadJourney, saveJourney, finishRoom, reshuffle } from './journey.js';
 import { stages, createStage, stepStage, objective } from './adventure.js';
 import { queueDir, queueJump } from './logic.js';
 import { createScene } from './scene.js';
@@ -22,9 +24,16 @@ let timer = 0;
 const saveKey = '3dworm-adventure.completed';
 let completed = Number(localStorage.getItem(saveKey));
 if (!Number.isInteger(completed) || completed < 0 || completed > stages.length) completed = 0;
-let index = completed % stages.length;
+const journey = loadJourney(localStorage);
+let training = params.has('training');
+let index = training ? completed % stages.length : journey.current;
+let result;
+let stored = true;
+const persist = () => { stored = saveJourney(localStorage, journey); };
+const chapter = () => forestStages[index];
+const checkpoint = () => journey.checkpoints[index];
 let ready = 0;
-const stage = () => stages[index];
+const stage = () => training ? stages[index] : chapter();
 const music = () => stage().cube ? 'cube' : 'game';
 
 function snapshot() {
@@ -32,10 +41,12 @@ function snapshot() {
 }
 
 function newGame() {
-  game = createStage(index);
+  game = training ? createStage(index) : createForest(index, journey.seed, checkpoint().room);
+  result = null;
+  document.documentElement.classList[training ? 'remove' : 'add']('forest');
   document.documentElement.style.setProperty('--accent', stage().color);
-  view.setMode(stage().cube ? 'cube' : 'flat', stage().color);
-  ready = mode === 'playing' ? 1200 : 0;
+  view.setMode(stage().cube ? 'cube' : 'flat', stage().color, game.forest);
+  ready = mode === 'playing' ? (training ? 1200 : 1800) : 0;
   snapshot();
   acc = 0;
   view.reset();
@@ -53,14 +64,22 @@ function setText(el, value) {
 }
 
 function updateHud() {
-  setText($('score'), game.score);
-  setText($('level'), game.level + '/' + stages.length);
+  setText($('score'), result?.score ?? game.score + (training ? 0 : checkpoint().score));
+  $('levelLabel').textContent = training ? 'Kenttä' : 'Aukio';
+  setText($('level'), training ? game.level + '/' + stages.length : (game.room + 1) + '/' + chapter().rooms.length);
+  $('acornStat').hidden = training;
+  if (!training) {
+    setText($('acorns'), result?.acorns ?? checkpoint().acorns + Number(game.treasureFound));
+    $('place').textContent = chapter().name + ' · ' + missions[game.task].name;
+  }
+  $('place').hidden = training;
   setText($('jumps'), game.jumps === Infinity ? '∞' : game.jumps);
   setText($('progress'), game.progress + '/' + game.target);
-  const goal = objective(game);
+  const goal = training ? objective(game) : forestGoal(game);
   if ($('goal').textContent !== goal) $('goal').textContent = goal;
   $('hud').hidden = $('mission').hidden = mode !== 'playing';
   $('pauseBtn').hidden = mode !== 'playing';
+  $('notice').hidden = stored;
 }
 
 function banner(text) {
@@ -96,18 +115,90 @@ function briefing(i) {
     (field.cube ? '<p>Reunan yli pääsee suoraan. Valosäde osoittaa seuraavan pallon.</p>' : '');
 }
 
+function forestBrief(i, room) {
+  const field = forestStages[i];
+  const mission = missions[field.rooms[room]];
+  return '<p class="chapter">' + (i + 1) + ' · ' + field.name + '</p>' +
+    '<div class="route" aria-hidden="true">' + field.rooms.map((_, n) =>
+      '<i class="' + (n === room ? 'current' : n < room ? 'done' : '') + '"></i>'
+    ).join('') + '</div>' +
+    '<p class="clearing">Aukio ' + (room+1) + ' / ' + field.rooms.length + ' · ' + mission.name + '</p>' +
+    '<p>' + mission.tip + '</p>';
+}
+
+function forestStart(i) {
+  training = false;
+  journey.current = i;
+  persist();
+  launch(i);
+}
+
+function forestMenu() {
+  training = false;
+  toMenu();
+}
+
+function practice() {
+  training = true;
+  toMenu();
+}
+
+function forestMap() {
+  const actions = forestStages.slice(0,journey.completed+1).map((field,i) => {
+    const record = journey.records[i];
+    const label = i < journey.completed ? ' ✓ · ' + record.acorns + '/' + field.rooms.length + ' terhoa' :
+      ' · aukio ' + (journey.checkpoints[i].room + 1);
+    return [(i + 1) + ' · ' + field.name + label, () => forestStart(i), i === journey.current ? '' : 'ghost'];
+  });
+  return {
+    title: 'Metsäreitit',
+    body: '<p>Läpäisty ' + journey.completed + ' / ' + forestStages.length + ' · Kultainen terho tuo 250 pistettä.</p>',
+    actions: [...actions, ['Harjoittelu', practice, 'ghost'], ['Arvo uusi metsä', () => showModal('shuffle'), 'ghost'], ['Takaisin', forestMenu, 'ghost']],
+  };
+}
+
+function forestEnd() {
+  const last = index === forestStages.length-1;
+  return {
+    title: last ? 'Ikipuu kukkii!' : chapter().name + ' läpi!',
+    body: '<p class="big">' + result.score + ' p</p><p>Terhoja ' + result.acorns + ' / ' + chapter().rooms.length +
+      ' · Ennätys ' + journey.records[index].best + ' p</p>' +
+      (last ? '<p>Koko metsä on herännyt. Voit palata etsimään puuttuvia terhoja kartalta.</p>' :
+        forestBrief(index + 1, journey.checkpoints[index+1].room)),
+    actions: last ? [['Metsäreitit', () => showModal('forestMap')], ['Päävalikko', forestMenu, 'ghost']] :
+      [['Seuraava kenttä', () => forestStart(index + 1)], ['Päävalikko', forestMenu, 'ghost']],
+  };
+}
+
 function launch(i) {
   index = i;
   startGame();
 }
 
 const MODALS = {
-  menu: () => ({
+  forestMap,
+  shuffle: () => ({
+    title: 'Uusi metsä?',
+    body: '<p>Arvonta vaihtaa kartat ja aloittaa keskeneräiset kentät alusta. Avatut kentät ja ennätykset säilyvät.</p>',
+    actions: [
+      ['Peruuta', () => showModal('forestMap')],
+      ['Arvo uusi metsä', () => { reshuffle(journey); persist(); forestMenu(); }, 'ghost'],
+    ],
+  }),
+  menu: () => !training ? {
     title: '3D Worm Adventure',
+    body: forestBrief(index, checkpoint().room) +
+      '<p class="controls">' + (touch ? 'Pyyhkäise ohjataksesi · Napauta hypätäksesi' : 'Nuolet tai WASD · Välilyönti hyppää · P pysäyttää') +
+      '</p><p class="controls">Marjasta saat yhden hypyn. Avoin portti hohtaa vihreänä.</p>',
+    actions: [[index || checkpoint().room ? 'Jatka metsäretkeä' : 'Aloita metsäretki', () => forestStart(index)],
+      ['Kartta ja harjoittelu', () => showModal('forestMap'), 'ghost']],
+  } : ({
+    title: 'Harjoittelu',
     body: briefing(index) + '<p class="controls">' +
       (touch ? 'Pyyhkäise ohjataksesi · Napauta hypätäksesi' : 'Nuolet tai WASD · Välilyönti hyppää · P pysäyttää') + '</p>',
     actions: [[index ? 'Jatka seikkailua' : 'Aloita seikkailu', startGame],
-      ...(completed ? [['Valitse kenttä', () => showModal('map'), 'ghost']] : [])],
+      ...(completed ? [['Valitse kenttä', () => showModal('map'), 'ghost']] : []),
+      ['Palaa metsään', forestMenu, 'ghost']],
   }),
   map: () => ({
     title: 'Kentät',
@@ -118,20 +209,28 @@ const MODALS = {
   }),
   paused: () => ({
     title: 'Tauko',
-    body: briefing(index),
+    body: training ? briefing(index) : forestBrief(index,game.room) +
+      '<p class="controls">Hyppy kuluttaa yhden häntäpalan. Ruskeita kantoja ja vettä pitää väistää tai niiden yli voi hypätä.</p>',
     actions: [
       ['Jatka', resume],
-      ['Aloita kenttä alusta', startGame, 'ghost'],
+      [training ? 'Aloita kenttä alusta' : 'Aloita aukio alusta', startGame, 'ghost'],
       ['Palauta kuvakulma', () => view.resetView(), 'ghost'],
       ['Päävalikko', toMenu, 'ghost'],
     ],
   }),
   over: () => ({
     title: 'Törmäys',
-    body: '<p>' + stage().name + ' · ' + game.progress + ' / ' + game.target + '</p><p>' + objective(game) + '.</p>',
+    body: '<p>' + stage().name + ' · ' + game.progress + ' / ' + game.target + '</p><p>' + (training ? objective(game) : forestGoal(game)) + '.</p>' +
+      (training ? '' : '<p class="controls">Palaat saman aukion alkuun. Aiemmat aukiot säilyvät.</p>'),
     actions: [['Yritä uudelleen', startGame], ['Päävalikko', toMenu, 'ghost']],
   }),
+  camp: () => ({
+    title: 'Aukio läpi!',
+    body: '<p>' + result.score + ' p · ' + result.acorns + ' terhoa</p>' + forestBrief(index, checkpoint().room),
+    actions: [['Jatka polkua', startGame], ['Päävalikko', forestMenu, 'ghost']],
+  }),
   complete: () => {
+    if (!training) return forestEnd();
     const last = index === stages.length - 1;
     return {
       title: last ? 'Seikkailu läpi!' : 'Kenttä läpi!',
@@ -196,7 +295,7 @@ function startGame() {
   hideModal();
   mode = 'playing';
   newGame();
-  banner(stage().name);
+  banner(training ? stage().name : missions[game.task].name);
   audio.sfx('start');
   audio.music(music());
 }
@@ -204,7 +303,7 @@ function startGame() {
 function toMenu() {
   clearTimeout(timer);
   mode = 'menu';
-  index = completed % stages.length;
+  index = training ? completed % stages.length : journey.current;
   newGame();
   audio.music('menu');
   showModal('menu');
@@ -223,6 +322,7 @@ function resume() {
   if (mode !== 'paused') return;
   hideModal();
   mode = 'playing';
+  ready = Math.max(ready, training ? 0 : 850);
   audio.music(music());
   updateHud();
 }
@@ -248,16 +348,30 @@ function handle(events) {
     } else if (e.type === 'checkpoint') {
       view.burst(e, 0xffc400, 55, 6);
       audio.sfx('bonus');
-      popup(e, '+50', true);
+      popup(e, '+' + (e.points ?? 50), true);
+    } else if (e.type === 'pickup' || e.type === 'treasure') {
+      view.burst(e, 0xffcf40, 28, 4);
+      audio.sfx(e.type === 'treasure' ? 'bonus' : 'bonus-spawn');
+      popup(e, e.type === 'treasure' ? 'Terho +250' : '+' + e.points, true);
+    } else if (e.type === 'evaporate') {
+      popup(game.snake[0], 'Vesi haihtui');
+    } else if (e.type === 'grow') {
+      view.burst(e, 0x68ef74, 14, 3);
     } else if (e.type === 'complete') {
       mode = 'celebrating';
-      completed = Math.max(completed, game.level);
-      localStorage.setItem(saveKey, String(completed));
+      if (training) {
+        completed = Math.max(completed, game.level);
+        localStorage.setItem(saveKey, String(completed));
+      } else {
+        result = finishRoom(journey,game);
+        persist();
+      }
       view.flashWalls(0.7);
       view.burst(game.snake[0], 0x5cff6a, 150, 8);
-      audio.music(null);
       audio.sfx('level');
-      timer = setTimeout(() => showModal('complete'), 950);
+      audio.music(null);
+      const next = !training && !result.last ? 'camp' : 'complete';
+      timer = setTimeout(() => showModal(next), 950);
     } else if (e.type === 'die') {
       mode = 'dying';
       view.burst(game.snake[0], 0x5cff6a, 160, 10);
@@ -432,7 +546,12 @@ function frame(now) {
     while (acc >= interval && mode === 'playing') {
       acc -= interval;
       snapshot();
-      handle(stepStage(game));
+      const wasOpen = game.forest && exitOpen(game);
+      handle(training ? stepStage(game) : stepForest(game));
+      if (game.forest && !wasOpen && exitOpen(game) && !game.complete) {
+        view.burst(game.exit, 0x83ffad, 80, 5);
+        audio.sfx('portal');
+      }
     }
   }
   const frozen = mode === 'paused';

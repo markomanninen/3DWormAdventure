@@ -5,7 +5,11 @@ import { runInNewContext } from 'node:vm';
 import * as adventure from '../src/adventure.js';
 import * as logic from '../src/logic.js';
 
-function setup(storage) {
+import * as forest from '../src/forest.js';
+import * as journey from '../src/journey.js';
+import { solve } from '../scripts/play-forest.mjs';
+
+function setup(storage, search = '?debug&training') {
   const handlers = {};
   const elements = {};
   const noop = () => {};
@@ -22,10 +26,10 @@ function setup(storage) {
   let frame, timeout, time = 0;
   const services = new Proxy({}, { get: () => () => 0 });
   const env = {
-    ...adventure, ...logic, createScene: () => services, createAudio: () => services,
+    ...adventure, ...logic, ...forest, ...journey, createScene: () => services, createAudio: () => services,
     localStorage: { getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v) },
     document: { documentElement: element(), createElement: element, getElementById: k => elements[k], addEventListener: noop },
-    window: {}, location: { search: '?debug' }, URLSearchParams, matchMedia: () => ({}), navigator: {},
+    window: {}, location: { search }, URLSearchParams, matchMedia: () => ({}), navigator: {},
     addEventListener: (key,fn) => { handlers[key] = fn; },
     performance: { now: () => time }, requestAnimationFrame: fn => { frame = fn; },
     setTimeout: fn => { timeout = fn; }, clearTimeout: () => { timeout = undefined; },
@@ -100,4 +104,72 @@ test('Kuutiotehtävän jälkeen voi aloittaa uudelleen ja kentät säilyvät avo
   const reopened = setup(storage);
   reopened.click('Valitse kenttä');
   assert.equal(reopened.elements.modalActions.children.length,7);
+});
+
+test('Uusi peli avaa metsän, harjoitteluun pääsee kartasta', () => {
+  const ui=setup(new Map(), '?debug');
+  assert.equal(ui.state().forest,true);
+  ui.click('Kartta ja harjoittelu');
+  ui.click('Harjoittelu');
+  assert.equal(ui.elements.modalTitle.textContent,'Harjoittelu');
+  ui.click('Palaa metsään');
+  assert.equal(ui.state().task,'bloom');
+});
+
+test('Kuolema, paluu kartalta ja sivun lataus säilyttävät saman metsän', () => {
+  const storage=new Map();
+  const ui=setup(storage,'?debug');
+  ui.click('Aloita metsäretki');
+  const field=JSON.stringify(ui.state());
+  ui.tick(5000);
+  ui.finish();
+  assert.equal(ui.elements.modalTitle.textContent,'Törmäys');
+  ui.click('Yritä uudelleen');
+  assert.equal(JSON.stringify(ui.state()),field);
+  ui.key('p');
+  ui.click('Päävalikko');
+  assert.equal(JSON.stringify(ui.state()),field);
+  assert.equal(JSON.stringify(setup(storage,'?debug').state()),field);
+  ui.click('Kartta ja harjoittelu');
+  ui.click('Arvo uusi metsä');
+  ui.click('Peruuta');
+  assert.equal(JSON.stringify(ui.state()),field);
+  ui.click('Arvo uusi metsä');
+  ui.click('Arvo uusi metsä');
+  assert.notEqual(JSON.stringify(ui.state()),field);
+});
+
+test('Kaikki reitit pelataan näppäimistötapahtumilla ja aukiot avautuvat järjestyksessä', () => {
+  const storage = new Map();
+  const j = journey.loadJourney({getItem:()=>null});
+  j.seed=103;
+  journey.saveJourney({setItem:(k,v)=>storage.set(k,v)},j);
+  let ui=setup(storage,'?debug');
+  ui.click('Aloita metsäretki');
+  const names={left:'ArrowLeft',right:'ArrowRight',up:'ArrowUp',down:'ArrowDown'};
+  for (const [level,field] of forest.forestStages.entries()) {
+    for (const [room,task] of field.rooms.entries()) {
+      const s=ui.state();
+      assert.equal(s.task,task);
+      assert.equal(s.room,room);
+      ui.tick(1800);
+      for(const action of solve(level,s.seed,room)) {
+        if(action.dir!==s.dir) ui.key(names[action.dir]);
+        if(action.jump) ui.key(' ');
+        ui.tick(field.interval);
+      }
+      assert.ok(s.complete);
+      ui.finish();
+      if(room < field.rooms.length-1) {
+        assert.equal(ui.elements.modalTitle.textContent,'Aukio läpi!');
+        if(room===0) {
+          ui=setup(storage,'?debug');
+          ui.click('Jatka metsäretkeä');
+        } else ui.click('Jatka polkua');
+      } else if(level < forest.forestStages.length-1) ui.click('Seuraava kenttä');
+    }
+  }
+  assert.equal(ui.elements.modalTitle.textContent,'Ikipuu kukkii!');
+  ui.click('Metsäreitit');
+  assert.equal(ui.elements.modalActions.children.length,8);
 });

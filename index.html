@@ -13,13 +13,14 @@
 
     <header id="hud">
       <div class="stat"><span>Pisteet</span><b id="score">0</b></div>
-      <div class="stat"><span>Kenttä</span><b id="level">1</b></div>
+      <div class="stat"><span id="levelLabel">Kenttä</span><b id="level">1</b></div>
       <div class="stat"><span>Hypyt</span><b id="jumps">3</b></div>
       <div class="stat"><span>Tehtävä</span><b id="progress">0</b></div>
+      <div class="stat" id="acornStat" hidden><span>Terhot</span><b id="acorns">0</b></div>
       <button id="pauseBtn" class="btn ghost" type="button" hidden>Tauko</button>
     </header>
 
-    <div id="mission" hidden><span id="goal"></span></div>
+    <div id="mission" hidden><span id="place"></span><span id="goal"></span></div>
     <div id="banner" aria-live="polite"></div>
     <div id="popups" aria-hidden="true"></div>
 
@@ -27,6 +28,7 @@
       <div class="card" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
         <h1 id="modalTitle"></h1>
         <div id="modalBody"></div>
+        <p id="notice" hidden>Tallennus ei onnistunut. Eteneminen säilyy vain tällä välilehdellä.</p>
         <div id="modalActions" class="actions"></div>
         <div class="switches">
           <button id="musicSwitch" class="switch" type="button" role="switch"><span>Musiikki</span><i></i></button>

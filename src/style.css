@@ -340,3 +340,59 @@ body {
   .stat b { font-size: 18px; }
   #pauseBtn { padding: 0 10px; }
 }
+
+/* Metsään pääsee yhdellä painalluksella. Ohjeet vaihtuvat aukion mukana. */
+.forest {
+  --ink: #f0fff2;
+  --cyan: #92ecbb;
+  --green: #b7fa83;
+  --pink: #eab173;
+}
+.forest .modal {
+  backdrop-filter: blur(1.5px);
+  background: radial-gradient(ellipse at center, #04191125, #020f0cd6);
+}
+.forest .card {
+  width: min(440px,100%);
+  border-color: #b8ffbd42;
+  background: linear-gradient(160deg,#102d28f5,#061611f7);
+  box-shadow: 0 16px 80px #01100c99, inset 0 1px #efffd61f;
+}
+.forest .card h1 {
+  font-size: clamp(26px,7vw,41px);
+  letter-spacing: -.035em;
+  text-wrap: balance;
+  filter: none;
+  background: none;
+  color: #f8ffdf;
+}
+.forest .card .chapter { color: var(--accent); margin: 15px 0 8px; }
+.forest .card .clearing { color: #fff3c9; font-weight: 650; }
+.forest .route { margin: 12px 0 17px; }
+.forest .route i { background: #35534b; }
+.forest .route .done { background: #62bb80; }
+.forest .route .current { background: var(--accent); }
+.forest .card p { color: #d7ecdf; text-wrap: pretty; }
+.forest .card .controls { color: #abcabd; }
+.forest .card #notice { color: #ffcd8b; }
+.forest .btn { background: var(--accent); box-shadow: 0 6px 20px #0002; }
+.forest .btn.ghost, .forest .switch { background: #19372fd9; }
+.forest .btn:hover { filter: brightness(1.12); }
+.forest .stat span { color: #cee3d7; }
+.forest .stat b { text-shadow: 0 2px 6px #000; }
+.forest #acorns { color: #ffda7c; }
+.forest #hud { background: linear-gradient(#02120ff5,#02120f88,transparent); }
+.forest #mission { padding-top: 40px; background: linear-gradient(transparent,#02120fcd 56%,#02120ff5); }
+#place { display: block; font-size: 12px; color: #efffdd; margin-bottom: 3px; }
+.forest #banner { font-size: clamp(23px,6vw,52px); text-shadow: 0 2px 14px #000; }
+@media (max-width: 470px) {
+  .forest #hud { padding-inline: 8px; justify-content: space-between; gap: 5px; }
+  .forest .stat span { font-size: 9px; letter-spacing: 0; }
+  .forest .stat b { font-size: 17px; }
+  .forest #pauseBtn { margin-left: 0; font-size: 13px; padding: 0 9px; }
+}
+@media (max-height: 500px) {
+  .forest #hud { padding-top: 3px; }
+  #place { display: none; }
+  .forest #mission { padding-bottom: 4px; font-size: 13px; }
+}

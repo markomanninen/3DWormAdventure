@@ -1,3 +1,4 @@
+import { forestView } from './forest-view.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -42,6 +43,7 @@ export function createScene(canvas, size, cubeSize) {
   renderer.toneMappingExposure = 1.0;
 
   const scene = new THREE.Scene();
+  const forest = forestView(scene);
   scene.background = new THREE.Color(0x03040c);
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 1200);
 
@@ -522,13 +524,18 @@ export function createScene(canvas, size, cubeSize) {
     camDist = Math.max(fitW, fitH);
   }
 
-  function setMode(next, color) {
+  function setMode(next, color, woodland = false) {
     wallBase.set(color);
     floorMat.emissive.set(color).multiplyScalar(0.6);
     cubeMat.emissive.copy(floorMat.emissive);
     kind = next;
     const flat = kind === 'flat';
-    floor.visible = outer.visible = wallGroup.visible = flat;
+    floor.visible = wallGroup.visible = flat;
+    outer.visible = flat && !woodland;
+    stars.visible = !woodland;
+    floorMat.emissiveIntensity = woodland ? 0.21 : 0.5;
+    bloom.strength = woodland ? 0.38 : 0.6;
+    scene.background.set(woodland ? 0x061812 : 0x03040c);
     cubeGroup.visible = !flat;
     foodBeam.visible = !flat;
     if (flat) sun.position.set(6, 14, 8);
@@ -577,7 +584,8 @@ export function createScene(canvas, size, cubeSize) {
     const snake = state.snake;
 
     // Esteet ilmestyvät kasvaen
-    while (rocks.length < state.rocks.length) {
+    forest.draw(state,time);
+    while (!state.forest && rocks.length < state.rocks.length) {
       const r = state.rocks[rocks.length];
       const m = new THREE.Mesh(rockGeo, rockMat);
       surf(r, P, N);
@@ -737,7 +745,7 @@ export function createScene(canvas, size, cubeSize) {
     // Seinien välähdys
     wallFlash = Math.max(0, wallFlash - dt * 1.6);
     wallMat.emissive.copy(wallBase).lerp(wallHit, wallFlash);
-    wallMat.emissiveIntensity = 0.95 + wallFlash * 2.5 + Math.sin(time * 2) * 0.1;
+    wallMat.emissiveIntensity = (state.forest ? 0.27 : 0.95) + wallFlash * 2.5 + Math.sin(time * 2) * 0.045;
 
     updateParticles(dt);
     stars.rotation.y += dt * 0.006;
