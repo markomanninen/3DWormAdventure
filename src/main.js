@@ -40,7 +40,8 @@ let collision;
 let historyBuffer;
 const persist = () => { stored = saveJourney(storage, journey); };
 const chapter = () => forestStages[index];
-const checkpoint = () => journey.checkpoints[index];
+let testRoom = null;
+const checkpoint = () => testRoom === null ? journey.checkpoints[index] : { room: testRoom, score: 0, acorns: 0 };
 let ready = 0;
 const stage = () => training ? stages[index] : chapter();
 const music = () => stage().cube ? 'cube' : 'game';
@@ -147,6 +148,7 @@ function forestBrief(i, room) {
 }
 
 function forestStart(i) {
+  testRoom = null;
   training = false;
   journey.current = i;
   persist();
@@ -173,7 +175,7 @@ function forestMap() {
   return {
     title: 'Metsäreitit',
     body: '<p>Läpäisty ' + journey.completed + ' / ' + forestStages.length + ' · Pidä terho ja saat 250 pistettä, tai käytä se törmäyksessä ajan kelaamiseen.</p>',
-    actions: [...actions, ['Harjoittelu', practice, 'ghost'], ['Arvo uusi metsä', () => showModal('shuffle'), 'ghost'], ['Takaisin', forestMenu, 'ghost']],
+    actions: [...actions, ['Testaa aukiota', () => showModal('testFields'), 'ghost'], ['Harjoittelu', practice, 'ghost'], ['Arvo uusi metsä', () => showModal('shuffle'), 'ghost'], ['Takaisin', forestMenu, 'ghost']],
   };
 }
 
@@ -197,6 +199,31 @@ function launch(i) {
 
 const MODALS = {
   forestMap,
+  testFields: () => ({
+    title: 'Valitse testikenttä',
+    body: '<p>Voit avata minkä tahansa aukion. Testipeli ei vaikuta etenemiseen tai ennätyksiin.</p>',
+    actions: [...forestStages.map((field, i) => [field.name, () => {
+      index = i;
+      showModal('testRooms');
+    }]), ['Takaisin', () => showModal('forestMap'), 'ghost']],
+  }),
+  testRooms: () => ({
+    title: forestStages[index].name,
+    body: '<p>Valitse testattava aukio.</p>',
+    actions: [...forestStages[index].rooms.map((_, room) => [
+      (room + 1) + ' · ' + briefingFor(index, room).name,
+      () => {
+        training = false;
+        testRoom = room;
+        startGame();
+      },
+    ]), ['Takaisin', () => showModal('testFields'), 'ghost']],
+  }),
+  testComplete: () => ({
+    title: 'Testiaukio läpi!',
+    body: '<p>' + game.score + ' p</p>',
+    actions: [['Valitse aukio', () => showModal('testRooms')], ['Päävalikko', forestMenu, 'ghost']],
+  }),
   shuffle: () => ({
     title: 'Uusi metsä?',
     body: '<p>Arvonta vaihtaa kartat ja aloittaa keskeneräiset kentät alusta. Avatut kentät ja ennätykset säilyvät.</p>',
@@ -345,6 +372,7 @@ function rewind() {
 }
 
 function toMenu() {
+  testRoom = null;
   clearTimeout(timer);
   mode = 'menu';
   index = training ? completed % stages.length : journey.current;
@@ -411,15 +439,15 @@ function handle(events) {
         } catch {
           stored = false;
         }
-      } else {
+      } else if (testRoom === null) {
         result = finishRoom(journey,game);
         persist();
       }
       view.flashWalls(0.7);
       view.burst(game.snake[0], 0x5cff6a, 150, 8);
       audio.sfx('level');
-      audio.music(null, !training && !result.last);
-      const next = !training && !result.last ? 'camp' : 'complete';
+      audio.music(null, !training && testRoom === null && !result.last);
+      const next = testRoom !== null ? 'testComplete' : !training && testRoom === null && !result.last ? 'camp' : 'complete';
       timer = setTimeout(() => showModal(next), 950);
     } else if (e.type === 'die') {
       mode = 'dying';

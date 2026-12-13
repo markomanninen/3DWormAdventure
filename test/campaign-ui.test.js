@@ -174,7 +174,7 @@ test('Kaikki reitit pelataan näppäimistötapahtumilla ja aukiot avautuvat jär
   }
   assert.equal(ui.elements.modalTitle.textContent,'Ikipuu kukkii!');
   ui.click('Metsäreitit');
-  assert.equal(ui.elements.modalActions.children.length,8);
+  assert.equal(ui.elements.modalActions.children.length,9);
 });
 
 test('Terho pelastaa yhden törmäyksen, seuraava yritys alkaa taas alusta', () => {
@@ -244,4 +244,29 @@ test('Selaimen oikotiet ja pohjaan jääneet näppäimet eivät tee peliliikkeit
   assert.equal(ui.state().dir, 'right');
   assert.equal(ui.state().jumps, 2);
   assert.equal(ui.state().steps, 1);
+});
+
+test('Lukitun aukion voi testata ja läpäistä tallentamatta etenemistä', () => {
+  const storage = new Map();
+  const ui = setup(storage, '?debug');
+  ui.click('Kartta ja harjoittelu');
+  ui.click('Testaa aukiota');
+  ui.click('Ikipuun sydän');
+  ui.click('2 · Metsän virta');
+  const s = ui.state();
+  assert.equal(s.level, 5);
+  assert.equal(s.room, 1);
+  const keys = { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown' };
+  ui.tick(1800);
+  for (const action of solve(4, s.seed, 1)) {
+    if (action.dir !== s.dir) ui.key(keys[action.dir]);
+    if (action.jump) ui.key(' ');
+    ui.tick(forest.forestStages[4].interval);
+  }
+  assert.ok(s.complete);
+  ui.finish();
+  assert.equal(ui.elements.modalTitle.textContent, 'Testiaukio läpi!');
+  assert.equal(storage.size, 0);
+  ui.click('Päävalikko');
+  assert.equal(ui.state().level, 1);
 });
