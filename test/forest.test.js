@@ -379,3 +379,25 @@ test('Liikkuva allas tai lyhty vaihtuu toimituksessa ja palaa kelauksessa', () =
 test('Lyhtymetsän vesiaukio läpäistään siemenellä 3199', () => {
   replay(createForest(3, 3199, 3));
 });
+
+test('Loppumatkan marjat loppuvat eikä pituus muuta liikeväliä', () => {
+  const s = createForest(3, 3199, 3);
+  const interval = moveInterval(s);
+  for (let i = 0; i < 10; i++) {
+    s.snake = [10,9,8,7,6].map(x => ({x,z:10}));
+    ahead(s.berries[0]);
+    assert.ok(stepForest(s).some(e => e.type === 'eat'));
+    assert.equal(moveInterval(s), interval);
+  }
+  assert.equal(s.berries.length, 0);
+  assert.equal(s.berryReserve, 0);
+  assert.equal(moveInterval(createForest(4, 3199, 1)), forestStages[4].interval);
+});
+
+test('Ikipuun vesikuljetus alkaa 32 askeleen ajalla', () => {
+  const s = createForest(4, 3199, 1);
+  ahead(s.targets[0]);
+  stepForest(s);
+  assert.equal(s.springTime, 32);
+  assert.equal(moveInterval(s), forestStages[4].interval);
+});

@@ -61,7 +61,7 @@ const routes = {
   '2/4': ['trail', 'Sadepisarat', 'Vie kultakehäinen pisara keskialtaaseen 36 askeleessa. Toimitus sytyttää seuraavan kehän.'],
   '3/2': ['relay', 'Kiertävä lyhty', 'Vie yhdestä kolmeen tulikärpästä lyhtyyn. Lyhty vaihtaa paikkaa joka kerta.'],
   '3/4': ['trail', 'Tähtikuvio', 'Seuraa kultaisia kehiä tulikärpäseltä toiselle. Vie enintään kolme kerralla keskilyhtyyn.'],
-  '4/1': ['relay', 'Metsän virta', 'Vie pisara 36 askeleessa siniselle altaalle. Allas siirtyy jokaisen toimituksen jälkeen.'],
+  '4/1': ['relay', 'Metsän virta', 'Vie pisara 32 askeleessa siniselle altaalle. Allas siirtyy jokaisen toimituksen jälkeen.'],
   '4/2': ['relay', 'Lyhtyvaellus', 'Vie yhdestä kolmeen tulikärpästä kerralla lyhtyyn. Se siirtyy jokaisen toimituksen jälkeen.'],
   '4/3': ['single', 'Juuriholvi', 'Jokaisen avaimen jälkeen on avattava sininen lukko. Voit kantaa vain yhtä avainta.'],
   '4/4': ['trail', 'Viimeinen pölytys', 'Nouda pesästä siitepölyä ja vie se kultakehäiselle kukalle. Toista kunnes koko ketju kukkii.'],
@@ -212,7 +212,12 @@ export function createForest(chapter, seed, room = 0) {
   const rng = randomStream(roomSeed);
   const state = createGame({rng});
   const map = generateMap(rng, task, chapter, room);
+  // Ensimmäisissä kentissä voi harjoitella vapaasti. Loppumatkalla hypyt ja
+  // hidastukset kuluttavat aukion yhteisiä varoja.
+  const berryLimit = chapter < 3 ? Infinity : task === 'heart' ? 23 : task === 'thorns' ? 12 : 10;
   return Object.assign(state, map, {
+    berryReserve: berryLimit - map.berries.length,
+    waterLimit: chapter === 4 ? 32 : 36,
     level: chapter + 1, adventure: true, forest: true, seed, roomSeed, room, task,
     food: null, target: map.targets.length, progress: 0, cargo: 0, steps: 0,
     rule: briefingFor(chapter,room).rule, station: 0, springTime: 0, center, jumps: 2, focus: 0, treasureFound: false, complete: false,
@@ -296,7 +301,12 @@ export function stepForest(s) {
       s.snake.push(beforeMove);
       s.jumps++;
     }
-    replenish(s,berry);
+    if (s.berryReserve > 0) {
+      s.berryReserve--;
+      replenish(s, berry);
+    } else {
+      s.berries.splice(s.berries.indexOf(berry), 1);
+    }
     s.eaten++;
     emit('eat',s.eaten <= 10 ? 10 : 0);
   }
@@ -362,7 +372,7 @@ export function stepForest(s) {
       case 'spring':
         if (!s.cargo) {
           s.cargo = s.targets.indexOf(target) + 1;
-          s.springTime = 36;
+          s.springTime = s.waterLimit;
           emit('pickup',target.sampled ? 0 : 10);
           target.sampled = true;
         }

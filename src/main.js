@@ -86,7 +86,8 @@ function updateHud() {
   $('place').hidden = training;
   setText($('jumps'), game.jumps === Infinity ? '∞' : game.jumps);
   setText($('progress'), game.progress + '/' + game.target);
-  const goal = training ? objective(game) : forestGoal(game);
+  const goal = training ? objective(game) : forestGoal(game) +
+    (Number.isFinite(game.berryReserve) ? ' · Marjoja ' + (game.berries.length + game.berryReserve) : '');
   if ($('goal').textContent !== goal) $('goal').textContent = goal;
   $('hud').hidden = $('mission').hidden = mode !== 'playing';
   $('pauseBtn').hidden = mode !== 'playing';
@@ -141,7 +142,8 @@ function forestBrief(i, room) {
       '<i class="' + (n === room ? 'current' : n < room ? 'done' : '') + '"></i>'
     ).join('') + '</div>' +
     '<p class="clearing">Aukio ' + (room+1) + ' / ' + field.rooms.length + ' · ' + mission.name + '</p>' +
-    '<p>' + mission.tip + '</p>';
+    '<p>' + mission.tip + '</p>' +
+    (i >= 3 ? '<p class="controls">Marjoja on rajallisesti. Säästä häntäpaloja tehtävään ja vaikeisiin kohtiin.</p>' : '');
 }
 
 function forestStart(i) {
