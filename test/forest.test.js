@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { createHistory, slowDown, moveInterval, forestStages, missions, createForest, cellId, distances, exitOpen, stepForest } from '../src/forest.js';
+import { activeTarget, briefingFor, createHistory, slowDown, moveInterval, forestStages, missions, createForest, cellId, distances, exitOpen, stepForest } from '../src/forest.js';
 import { queueJump, queueDir } from '../src/logic.js';
 import { forestView } from '../src/forest-view.js';
 import { loadJourney, saveJourney, finishRoom, reshuffle } from '../src/journey.js';
@@ -327,4 +327,51 @@ test('Hidastus ei pidennä kelauksen kolmen sekunnin aikaikkunaa', () => {
   const restored=history.restore(state);
   assert.equal(restored.steps,2);
   assert.equal(restored.focus,10);
+});
+
+test('Kultakehä vaatii oikean kukan ja vaihtaa paikkaa vasta poimittaessa', () => {
+  const s = createForest(0, 713, 4);
+  ahead(s.targets[1]);
+  ahead(s.targets[0],2);
+  assert.equal(briefingFor(0,4).name, 'Kukkapolku');
+  assert.equal(activeTarget(s), s.targets[0]);
+  stepForest(s);
+  assert.equal(s.progress,0);
+  stepForest(s);
+  assert.equal(s.progress,1);
+  assert.equal(activeTarget(s), s.targets[1]);
+});
+
+test('Yhden avaimen aukiolla toinen avain jää paikoilleen', () => {
+  const s = createForest(1,38,2);
+  ahead(s.keys[0]);
+  ahead(s.keys[1],2);
+  ahead(s.targets[0],3);
+  stepForest(s);
+  stepForest(s);
+  assert.equal(s.cargo,1);
+  assert.ok(!s.keys[1].done);
+  stepForest(s);
+  assert.equal(s.cargo,0);
+  assert.equal(s.progress,1);
+});
+
+test('Liikkuva allas tai lyhty vaihtuu toimituksessa ja palaa kelauksessa', () => {
+  for (const chapter of [2,3]) {
+    const s = createForest(chapter,12,2);
+    const history = createHistory(205);
+    s.snake = [9,8,7,6,5].map(x => ({x,z:10}));
+    s.cargo = 1;
+    s.springTime = 3;
+    history.remember(s);
+    stepForest(s);
+    assert.equal(s.progress,1);
+    assert.deepEqual(s.center,{x:14,z:10});
+    assert.ok(!s.rocks.some(p => cellId(p) === cellId(s.center)));
+    s.alive = false;
+    s.treasureFound = true;
+    const saved = history.restore(s);
+    assert.deepEqual(saved.center,{x:10,z:10});
+    assert.equal(saved.progress,0);
+  }
 });

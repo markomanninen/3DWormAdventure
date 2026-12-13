@@ -1,4 +1,4 @@
-import { forestStages, missions, createForest, stepForest, forestGoal, exitOpen, createHistory, slowDown, moveInterval, canSlowDown } from './forest.js';
+import { forestStages, briefingFor, createForest, stepForest, forestGoal, exitOpen, createHistory, slowDown, moveInterval, canSlowDown } from './forest.js';
 import { loadJourney, saveJourney, finishRoom, reshuffle } from './journey.js';
 import { stages, createStage, stepStage, objective } from './adventure.js';
 import { queueDir, queueJump } from './logic.js';
@@ -81,7 +81,7 @@ function updateHud() {
   $('acornStat').hidden = training;
   if (!training) {
     setText($('acorns'), result?.acorns ?? checkpoint().acorns + Number(game.treasureFound));
-    $('place').textContent = chapter().name + ' · ' + missions[game.task].name;
+    $('place').textContent = chapter().name + ' · ' + briefingFor(index,game.room).name;
   }
   $('place').hidden = training;
   setText($('jumps'), game.jumps === Infinity ? '∞' : game.jumps);
@@ -135,7 +135,7 @@ function briefing(i) {
 
 function forestBrief(i, room) {
   const field = forestStages[i];
-  const mission = missions[field.rooms[room]];
+  const mission = briefingFor(i,room);
   return '<p class="chapter">' + (i + 1) + ' · ' + field.name + '</p>' +
     '<div class="route" aria-hidden="true">' + field.rooms.map((_, n) =>
       '<i class="' + (n === room ? 'current' : n < room ? 'done' : '') + '"></i>'
@@ -320,7 +320,7 @@ function startGame() {
   hideModal();
   mode = 'playing';
   newGame();
-  banner(training ? stage().name : missions[game.task].name);
+  banner(training ? stage().name : briefingFor(index,game.room).name);
   audio.sfx('start');
   audio.music(music());
 }

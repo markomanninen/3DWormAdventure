@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { distance, exitOpen, missions, randomStream } from './forest.js';
+import { activeTarget, distance, exitOpen, missions, randomStream } from './forest.js';
 
 // Maaston värit, reunametsän varjot ja latvukset, sammal sekä kukinnon hehku.
 export const biomes = [
@@ -160,9 +160,17 @@ export function forestView(scene) {
       blocks(x+0.36,y-0.08,z+0.09,0.12,0.28,0.15,0xffdf40,0,0.5);
     }
     const icon = missions[s.task].icon;
+    const active = activeTarget(s);
     for (const [i,p] of s.targets.entries()) {
       if (p.done || icon==='thorn' || (s.task==='spring' && s.cargo===i+1)) continue;
       const x=p.x-half,z=p.z-half,y=bob(x,z);
+      if (active === p && !(s.task==='lights' && s.cargo===3)) {
+        ringAt(x,z,0xffd94e,1.42+0.18*wave);
+        for (let j=0;j<4;j++) {
+          const a=time*1.6+j*TAU/4;
+          glint(x+0.62*Math.sin(a),0.34,z+0.62*Math.cos(a),0.19,0.26,0.19,0xffdd64);
+        }
+      }
       if (icon==='firefly') {
         const near=distance(p,head)<=6;
         if (!near) {
@@ -200,7 +208,7 @@ export function forestView(scene) {
       }
     }
     if (['spring','nectar','lights'].includes(s.task)) {
-      const x=0.5, z=0.5, c=s.task==='spring' ? 0x74edff : 0xffcf52;
+      const x=s.center.x-half, z=s.center.z-half, c=s.task==='spring' ? 0x74edff : 0xffcf52;
       ringAt(x,z,c,1.65);
       ringAt(x,z,c,1.1);
       if (s.task==='spring') {

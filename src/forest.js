@@ -50,6 +50,45 @@ export const missions = {
     tip: 'Luovuta jokaiselle taimelle kolme häntäpalaa. Kasva sitten vähintään kymmenen palan mittaiseksi ja mene portille.' },
 };
 
+
+// Myöhemmillä aukioilla tuttu tehtävä saa uuden säännön.
+// Sama tieto ohjaa ohjetta, peliä, grafiikkaa ja automaattipelaajaa.
+const routes = {
+  '0/4': ['trail', 'Kukkapolku', 'Seuraa kultakehäistä kukkaa. Poiminta sytyttää seuraavan kukan kehän.'],
+  '1/2': ['single', 'Yksi avain', 'Voit kantaa vain yhtä kultaista avainta. Avaa sininen lukko ennen seuraavan avaimen keräämistä.'],
+  '1/4': ['trail', 'Juuriketju', 'Kerää avaimia matkan varrelta. Avaa lukot kultaisen kehän osoittamassa järjestyksessä.'],
+  '2/2': ['relay', 'Vaeltava lähde', 'Vie yksi pisara kerrallaan siniseen altaaseen. Allas vaihtaa paikkaa jokaisen toimituksen jälkeen. Aikaa on 36 askelta.'],
+  '2/4': ['trail', 'Sadepisarat', 'Vie kultakehäinen pisara keskialtaaseen 36 askeleessa. Toimitus sytyttää seuraavan kehän.'],
+  '3/2': ['relay', 'Kiertävä lyhty', 'Vie yhdestä kolmeen tulikärpästä lyhtyyn. Lyhty vaihtaa paikkaa joka kerta.'],
+  '3/4': ['trail', 'Tähtikuvio', 'Seuraa kultaisia kehiä tulikärpäseltä toiselle. Vie enintään kolme kerralla keskilyhtyyn.'],
+  '4/1': ['relay', 'Metsän virta', 'Vie pisara 36 askeleessa siniselle altaalle. Allas siirtyy jokaisen toimituksen jälkeen.'],
+  '4/2': ['relay', 'Lyhtyvaellus', 'Vie yhdestä kolmeen tulikärpästä kerralla lyhtyyn. Se siirtyy jokaisen toimituksen jälkeen.'],
+  '4/3': ['single', 'Juuriholvi', 'Jokaisen avaimen jälkeen on avattava sininen lukko. Voit kantaa vain yhtä avainta.'],
+  '4/4': ['trail', 'Viimeinen pölytys', 'Nouda pesästä siitepölyä ja vie se kultakehäiselle kukalle. Toista kunnes koko ketju kukkii.'],
+};
+
+export function briefingFor(chapter, room) {
+  const mission = missions[forestStages[chapter].rooms[room]];
+  const variant = routes[chapter + '/' + room];
+  if (!variant) return mission;
+  const [rule, name, tip] = variant;
+  return { ...mission, rule, name, tip };
+}
+
+export function activeTarget(s) {
+  return s.rule === 'trail' ? s.targets.find(p => !p.done) : null;
+}
+
+// Kaksi vaihtoehtoista paikkaa ovat aina vapaalla aloituskaistalla.
+// Myös kauimmainen vesireitti pysyy alle 36 askeleen (23 + 4).
+const center = { x: 10, z: 10 };
+const stations = [center, {x: 14, z: 10}, {x: 6, z: 10}];
+function deliver(s) {
+  if (s.rule !== 'relay' || s.progress === s.target) return;
+  s.station = (s.station + 1) % stations.length;
+  s.center = stations[s.station];
+}
+
 export function randomStream(seed) {
   let n = seed >>> 0;
   const next = () => {
@@ -64,7 +103,7 @@ export function randomStream(seed) {
 
 export const cellId = p => p.z * 20 + p.x;
 const point = id => ({ x: id % 20, z: Math.floor(id / 20) });
-const center = { x: 10, z: 10 };
+
 export const distance = (a,b) => Math.abs(a.x - b.x) + Math.abs(a.z - b.z);
 const pick = (rng,list) => list[Math.floor(rng() * list.length)];
 const neighbors = Array.from({ length: 400 }, (_,id) =>
@@ -176,7 +215,7 @@ export function createForest(chapter, seed, room = 0) {
   return Object.assign(state, map, {
     level: chapter + 1, adventure: true, forest: true, seed, roomSeed, room, task,
     food: null, target: map.targets.length, progress: 0, cargo: 0, steps: 0,
-    springTime: 0, center, jumps: 2, focus: 0, treasureFound: false, complete: false,
+    rule: briefingFor(chapter,room).rule, station: 0, springTime: 0, center, jumps: 2, focus: 0, treasureFound: false, complete: false,
     snake: [10,9,8,7,6].map(x => ({x,z:10})),
   });
 }
@@ -188,6 +227,11 @@ export function exitOpen(s) {
 export function forestGoal(s) {
   if (exitOpen(s)) return 'Kulje vihreän kaaren läpi';
   if (s.progress === s.target) return 'Kasva porttia varten · pituus ' + s.snake.length + '/10';
+  if (s.rule === 'trail' && !(s.task === 'lights' && s.cargo === 3) && !(s.task === 'spring' && s.cargo)) {
+    if (s.task === 'keys' && !s.cargo) return 'Etsi avain kultakehäiseen lukkoon';
+    if (s.task === 'nectar' && !s.cargo) return 'Nouda siitepölyä pesästä';
+    if (activeTarget(s)) return 'Seuraa kultaista kehää';
+  }
   switch (s.task) {
     case 'sprouts': return 'Kerää siemenet · taaksesi kasvaa puita';
     case 'bloom': return 'Kosketa vaaleita kukkia';
@@ -257,7 +301,8 @@ export function stepForest(s) {
     emit('eat',s.eaten <= 10 ? 10 : 0);
   }
   const before = s.progress;
-  const target = s.targets.find(p => !p.done && at(p));
+  const active = activeTarget(s);
+  const target = s.targets.find(p => !p.done && (!active || p === active) && at(p));
   if (at(s.treasure) && !s.treasureFound && !s.treasureSpent) {
     s.treasureFound = true;
     emit('treasure',250);
@@ -270,7 +315,7 @@ export function stepForest(s) {
       s.progress++;
     }
   }
-  if (s.task === 'keys') {
+  if (s.task === 'keys' && !(s.rule === 'single' && s.cargo)) {
     const key = s.keys.find(p => !p.done && at(p));
     if (key) {
       key.done = true;
@@ -280,7 +325,7 @@ export function stepForest(s) {
   }
   if (s.task === 'spring' && s.cargo) {
     s.springTime--;
-    if (!s.springTime && !at(center)) {
+    if (!s.springTime && !at(s.center)) {
       s.cargo = 0;
       actions.push({type:'evaporate'});
     }
@@ -328,7 +373,7 @@ export function stepForest(s) {
     }
     if (count) { target.done = true; s.progress++; }
   }
-  if (at(center)) {
+  if (at(s.center)) {
     if (s.task === 'nectar' && !s.cargo && s.progress < s.target) {
       s.cargo = 1;
       emit('pickup',10);
@@ -336,9 +381,11 @@ export function stepForest(s) {
       s.targets[s.cargo-1].done = true;
       s.cargo = s.springTime = 0;
       s.progress++;
+      deliver(s);
     } else if (s.task === 'lights' && s.cargo) {
       s.progress += s.cargo;
       s.cargo = 0;
+      deliver(s);
     }
   }
   if (s.task === 'sprouts') {

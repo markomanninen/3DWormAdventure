@@ -1,5 +1,5 @@
 // Ajaa generaattorin karttoja samoilla käännöksillä ja hypyillä kuin pelaaja.
-import { createForest, forestStages, stepForest, cellId, exitOpen } from '../src/forest.js';
+import { activeTarget, createForest, forestStages, stepForest, cellId, exitOpen } from '../src/forest.js';
 import { DIRS, queueDir, queueJump } from '../src/logic.js';
 import { pathToFileURL } from 'node:url';
 
@@ -12,7 +12,8 @@ const neighbor = Array.from({length:400}, (_,i) => delta.map(d => {
 
 function goals(s) {
   if (exitOpen(s)) return [s.exit];
-  const pending = s.targets.filter(p => !p.done);
+  const active = activeTarget(s);
+  const pending = active ? [active] : s.targets.filter(p => !p.done);
   switch (s.task) {
     case 'grove': return s.jumps >= 2 ? pending : s.berries;
     case 'heart': return s.jumps >= 3 && pending.length ? pending : s.berries;
@@ -59,11 +60,25 @@ export function plan(s, bias = 0) {
 }
 
 export function solve(level, seed, room) {
-  for (let attempt=0; attempt<12; attempt++) {
+  for (let attempt=0; attempt<32; attempt++) {
     const state = createForest(level,seed,room);
     const route = [];
     while (!state.complete && state.alive && route.length<550) {
-      const action = plan(state,attempt < 4 ? attempt : (attempt + Math.floor(route.length / (attempt-3)))%4);
+      const turnOrder = attempt < 4 ? attempt : (attempt + Math.floor(route.length / (attempt - 3))) % 4;
+      let action = plan(state, turnOrder);
+      // Kokeile turvallista kiertotietä, jos ahne reititys jää silmukkaan.
+      if (attempt >= 12 && route.length % (attempt - 7) === 0) {
+        const dirs = directions.filter(dir => dir !== state.dir && dir !== directions[directions.indexOf(state.dir) ^ 1]);
+        const dir = dirs[(seed + attempt + Math.floor(route.length / (attempt - 7))) % dirs.length];
+        const d = DIRS[dir];
+        const {x,z} = state.snake[0];
+        const next = {x:x+d.x,z:z+d.z};
+        if (next.x >= 0 && next.x < 20 && next.z >= 0 && next.z < 20 &&
+            !state.snake.some(p => cellId(p) === cellId(next)) &&
+            !state.rocks.some(p => !p.cleared && cellId(p) === cellId(next))) {
+          action = {dir,jump:false};
+        }
+      }
       if (!action) break;
       route.push(action);
       if (action.dir !== state.dir && !queueDir(state,action.dir)) throw Error('Virheellinen käännös');
