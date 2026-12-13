@@ -144,7 +144,7 @@ export function forestView(scene) {
       fruit(x+0.13,y+0.36,z,0.42,0.17,0.23,0x84f347,-0.6);
       glint(x-0.12,y+0.14,z+0.24,0.14,0.16,0.14,0xffd5ec);
     }
-    if (!s.treasureFound) {
+    if (!s.treasureFound && !s.treasureSpent) {
       const x=s.treasure.x-half, z=s.treasure.z-half, y=bob(x,z);
       ringAt(x,z,0xfbad36,0.92);
       fruit(x,y,z,0.62,0.82,0.62,0xffc12d,time);

@@ -396,3 +396,29 @@ body {
   #place { display: none; }
   .forest #mission { padding-bottom: 4px; font-size: 13px; }
 }
+
+#slowBtn {
+  margin-left:auto;
+  pointer-events:auto;
+  border-color:#76dfdf91;
+  color:#b8ffff;
+}
+#slowBtn:not([hidden]) + #pauseBtn { margin-left:0; }
+#slowBtn:disabled { opacity:.5; cursor:default; }
+#slowBtn.active { opacity:1; color:#4af3ec; box-shadow:inset 0 0 12px #05ecfd30; }
+@media (max-width: 710px) {
+  .forest #hud { gap: 8px; padding-inline: 8px; }
+  .forest #pauseBtn, .forest #slowBtn { padding: 0 8px; font-size: 13px; }
+  .forest .stat span { font-size: 10px; letter-spacing: 0; }
+  .forest .stat b { font-size: 18px; }
+}
+@media (max-width: 490px) {
+  .forest #hud { gap: 4px; }
+  .forest #acornStat { display: none; }
+  .forest .stat span { font-size: 9px; }
+  .forest .stat b { font-size: 16px; }
+  .forest #slowBtn, .forest #pauseBtn { font-size: 12px; padding: 0 6px; }
+}
+@media (max-width: 360px) {
+  .forest #hud .stat:first-child { display: none; }
+}

@@ -1,3 +1,5 @@
+import { forestDistance } from './camera.js';
+import { createSkin } from './skin.js';
 import { forestView } from './forest-view.js';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -240,6 +242,8 @@ export function createScene(canvas, size, cubeSize) {
   });
 
   // Mato
+  const skin = createSkin();
+  scene.add(skin.mesh);
   const segGeo = new THREE.SphereGeometry(0.5, 24, 16);
   const palette = [];
   for (let i = 0; i < 12; i++) {
@@ -272,14 +276,31 @@ export function createScene(canvas, size, cubeSize) {
   });
   head.add(new THREE.Mesh(new THREE.SphereGeometry(0.6, 32, 20), headMat));
   const white = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.15 });
-  const black = new THREE.MeshBasicMaterial({ color: 0x050505 });
+  const black = new THREE.MeshBasicMaterial({ color: 0x051622 });
+  const eyes = [];
+  const face = new THREE.Group();
+  head.add(face);
+  const speck = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const cheek = new THREE.MeshStandardMaterial({ color: 0xff9072, emissive: 0x7d3925 });
   for (const s of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.17, 16, 12), white);
-    eye.position.set(0.26 * s, 0.26, 0.4);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.09, 12, 10), black);
-    pupil.position.set(0.3 * s, 0.29, 0.53);
-    head.add(eye, pupil);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.195, 16, 12), white);
+    eye.position.set(0.245*s,0.395,0.31);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.112, 14, 12), black);
+    pupil.position.set(0.01*s,0.101,0.111);
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.034, 8, 6), speck);
+    dot.position.set(-0.034,0.068,0.079);
+    pupil.add(dot);
+    eye.add(pupil);
+    const blush = new THREE.Mesh(new THREE.SphereGeometry(0.082, 10, 8), cheek);
+    blush.position.set(0.42*s,0.17,0.365);
+    blush.scale.y=0.56;
+    face.add(eye,blush);
+    eyes.push(eye);
   }
+  const smile = new THREE.Mesh(new THREE.TorusGeometry(0.14,0.025,8,18,Math.PI),black);
+  smile.rotation.z = Math.PI;
+  smile.position.set(0,0.135,0.573);
+  face.add(smile);
   const headLight = new THREE.PointLight(0x58ff6a, 5, 6, 2);
   headLight.position.y = 1.2;
   head.add(headLight);
@@ -554,6 +575,8 @@ export function createScene(canvas, size, cubeSize) {
       s.visible = false;
       s.rotation.set(0, 0, 0);
     }
+    skin.mesh.visible = false;
+    for (const mat of palette) mat.visible = true;
     head.rotation.set(0, 0, 0);
     fwd.set(1, 0, 0);
     headUp.set(0, 1, 0);
@@ -563,6 +586,8 @@ export function createScene(canvas, size, cubeSize) {
 
   function explode() {
     exploding = true;
+    skin.mesh.visible = false;
+    for (const mat of palette) mat.visible = true;
     shadow.visible = false;
     for (const m of [head, ...segs]) {
       if (!m.visible) continue;
@@ -670,6 +695,16 @@ export function createScene(canvas, size, cubeSize) {
       for (let i = snake.length; i < segs.length; i++) segs[i].visible = false;
       if (segs[0]) segs[0].visible = false;
 
+      if (state.forest) {
+        for (const mat of palette) mat.visible = false;
+        skin.draw(head,segs,snake.length,time);
+      }
+      const blink = Math.min(1, Math.abs((time+0.9)%4.2-2.1)*12);
+      for (const eye of eyes) {
+        eye.scale.y = 0.07+0.93*blink;
+        eye.scale.z = 0.64+0.36*blink;
+      }
+      headLight.intensity = state.forest ? 2.8 : 5;
       if (snake.length > 1) {
         const a = snake[0];
         const b = prev[0];
@@ -752,7 +787,7 @@ export function createScene(canvas, size, cubeSize) {
 
     // Kamera seuraa päätä kevyesti
     // Lähennetty kamera seuraa päätä tiiviimmin, jotta mato pysyy kuvassa.
-    const follow = Math.min(1, 0.22 + Math.max(0, 1 - userZoom) * 1.4);
+    const follow = Math.min(1, (state.forest ? 0 : 0.22) + Math.max(0, 1 - userZoom) * 1.4);
     if (!exploding) {
       if (kind === 'cube') {
         tmpV.copy(head.position).multiplyScalar(Math.min(0.9, 0.12 + Math.max(0, 1 - userZoom) * 1.2));
@@ -782,9 +817,9 @@ export function createScene(canvas, size, cubeSize) {
 
     shakeAmount = Math.max(0, shakeAmount - dt * 2.2);
     const sh = shakeAmount * shakeAmount;
-    const yaw = userYaw + Math.sin(time * 0.25) * 0.008;
+    const yaw = state.forest ? userYaw : userYaw + Math.sin(time * 0.25) * 0.008;
     const elev = THREE.MathUtils.clamp(camElev + userTilt, 0.3, 1.48);
-    const dist = camDist * userZoom;
+    const dist = userZoom * (state.forest ? forestDistance(size, width, height, camera.fov, yaw, elev) : camDist);
     camera.position
       .copy(camTarget)
       .addScaledVector(nS, Math.sin(elev) * dist)

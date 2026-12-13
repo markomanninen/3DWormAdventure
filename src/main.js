@@ -1,4 +1,4 @@
-import { forestStages, missions, createForest, stepForest, forestGoal, exitOpen } from './forest.js';
+import { forestStages, missions, createForest, stepForest, forestGoal, exitOpen, createHistory, slowDown, moveInterval, canSlowDown } from './forest.js';
 import { loadJourney, saveJourney, finishRoom, reshuffle } from './journey.js';
 import { stages, createStage, stepStage, objective } from './adventure.js';
 import { queueDir, queueJump } from './logic.js';
@@ -22,14 +22,23 @@ let mode = 'menu'; // menu, playing, paused, dying, over, celebrating
 let timer = 0;
 
 const saveKey = '3dworm-adventure.completed';
-let completed = Number(localStorage.getItem(saveKey));
+let storage;
+let stored = true;
+let completed = 0;
+try {
+  storage = localStorage;
+  completed = Number(storage.getItem(saveKey));
+} catch {
+  stored = false;
+}
 if (!Number.isInteger(completed) || completed < 0 || completed > stages.length) completed = 0;
-const journey = loadJourney(localStorage);
+const journey = loadJourney(storage);
 let training = params.has('training');
 let index = training ? completed % stages.length : journey.current;
 let result;
-let stored = true;
-const persist = () => { stored = saveJourney(localStorage, journey); };
+let collision;
+let historyBuffer;
+const persist = () => { stored = saveJourney(storage, journey); };
 const chapter = () => forestStages[index];
 const checkpoint = () => journey.checkpoints[index];
 let ready = 0;
@@ -43,6 +52,8 @@ function snapshot() {
 function newGame() {
   game = training ? createStage(index) : createForest(index, journey.seed, checkpoint().room);
   result = null;
+  collision = '';
+  historyBuffer = training ? null : createHistory(stage().interval);
   document.documentElement.classList[training ? 'remove' : 'add']('forest');
   document.documentElement.style.setProperty('--accent', stage().color);
   view.setMode(stage().cube ? 'cube' : 'flat', stage().color, game.forest);
@@ -80,6 +91,13 @@ function updateHud() {
   $('hud').hidden = $('mission').hidden = mode !== 'playing';
   $('pauseBtn').hidden = mode !== 'playing';
   $('notice').hidden = stored;
+  const slow = $('slowBtn');
+  slow.hidden = training || mode !== 'playing';
+  if (!training) {
+    slow.disabled = !canSlowDown(game) || ready > 0;
+    slow.textContent = game.focus ? 'Hidastus · ' + game.focus : 'Hidasta −2';
+    slow.classList[game.focus ? 'add' : 'remove']('active');
+  }
 }
 
 function banner(text) {
@@ -152,7 +170,7 @@ function forestMap() {
   });
   return {
     title: 'Metsäreitit',
-    body: '<p>Läpäisty ' + journey.completed + ' / ' + forestStages.length + ' · Kultainen terho tuo 250 pistettä.</p>',
+    body: '<p>Läpäisty ' + journey.completed + ' / ' + forestStages.length + ' · Pidä terho ja saat 250 pistettä, tai käytä se törmäyksessä ajan kelaamiseen.</p>',
     actions: [...actions, ['Harjoittelu', practice, 'ghost'], ['Arvo uusi metsä', () => showModal('shuffle'), 'ghost'], ['Takaisin', forestMenu, 'ghost']],
   };
 }
@@ -196,7 +214,7 @@ const MODALS = {
     title: 'Harjoittelu',
     body: briefing(index) + '<p class="controls">' +
       (touch ? 'Pyyhkäise ohjataksesi · Napauta hypätäksesi' : 'Nuolet tai WASD · Välilyönti hyppää · P pysäyttää') + '</p>',
-    actions: [[index ? 'Jatka seikkailua' : 'Aloita seikkailu', startGame],
+    actions: [[index ? 'Jatka harjoittelua' : 'Aloita harjoittelu', startGame],
       ...(completed ? [['Valitse kenttä', () => showModal('map'), 'ghost']] : []),
       ['Palaa metsään', forestMenu, 'ghost']],
   }),
@@ -210,7 +228,7 @@ const MODALS = {
   paused: () => ({
     title: 'Tauko',
     body: training ? briefing(index) : forestBrief(index,game.room) +
-      '<p class="controls">Hyppy kuluttaa yhden häntäpalan. Ruskeita kantoja ja vettä pitää väistää tai niiden yli voi hypätä.</p>',
+      '<p class="controls">Hyppy kuluttaa yhden häntäpalan. Hidasta-painike tai F kuluttaa kaksi ja hidastaa 12 askeleeksi. Väistä kantoja ja vettä tai hyppää niiden yli.</p>',
     actions: [
       ['Jatka', resume],
       [training ? 'Aloita kenttä alusta' : 'Aloita aukio alusta', startGame, 'ghost'],
@@ -220,9 +238,15 @@ const MODALS = {
   }),
   over: () => ({
     title: 'Törmäys',
-    body: '<p>' + stage().name + ' · ' + game.progress + ' / ' + game.target + '</p><p>' + (training ? objective(game) : forestGoal(game)) + '.</p>' +
-      (training ? '' : '<p class="controls">Palaat saman aukion alkuun. Aiemmat aukiot säilyvät.</p>'),
-    actions: [['Yritä uudelleen', startGame], ['Päävalikko', toMenu, 'ghost']],
+    body: (collision ? '<p class="chapter">' + collision + '</p>' : '') + '<p>' + stage().name + ' · ' + game.progress + ' / ' + game.target + '</p><p>' + (training ? objective(game) : forestGoal(game)) + '.</p>' +
+      (training ? '' : game.treasureFound
+        ? '<p class="controls">Voit vaihtaa tämän aukion terhon ja sen 250 pistettä enintään kolmen sekunnin kelaukseen.</p>'
+        : '<p class="controls">Palaat saman aukion alkuun. Aiemmat aukiot säilyvät.</p>'),
+    actions: [
+      ...(game.treasureFound ? [['Käytä terho ja kelaa takaisin', rewind]] : []),
+      ['Yritä uudelleen', startGame, game.treasureFound ? 'ghost' : ''],
+      ['Päävalikko', toMenu, 'ghost'],
+    ],
   }),
   camp: () => ({
     title: 'Aukio läpi!',
@@ -263,6 +287,7 @@ function showModal(kind) {
   }
   escapeAction = kind === 'paused' ? resume : kind === 'menu' ? null : toMenu;
   $('modal').hidden = false;
+  $('modal').scrollTop = 0;
   actions.firstChild.focus({ preventScroll: true });
 }
 
@@ -300,6 +325,23 @@ function startGame() {
   audio.music(music());
 }
 
+function rewind() {
+  const restored = historyBuffer.restore(game);
+  if (!restored) return;
+  game = restored;
+  snapshot();
+  ready = 1600;
+  acc = 0;
+  mode = 'playing';
+  hideModal();
+  view.reset();
+  view.burst(game.snake[0], 0xffc440, 60, 4);
+  updateHud();
+  banner('Uusi mahdollisuus');
+  audio.sfx('portal');
+  audio.music(music());
+}
+
 function toMenu() {
   clearTimeout(timer);
   mode = 'menu';
@@ -333,7 +375,7 @@ function handle(events) {
       view.burst(e, 0xff2a6d, 46, 6);
       view.pulse();
       audio.sfx('eat', e.combo);
-      popup(e, '+' + e.points);
+      if (e.points) popup(e, '+' + e.points);
     } else if (e.type === 'jump') {
       view.burst(e, 0x00e5ff, 18, 3);
       audio.sfx('jump');
@@ -352,7 +394,7 @@ function handle(events) {
     } else if (e.type === 'pickup' || e.type === 'treasure') {
       view.burst(e, 0xffcf40, 28, 4);
       audio.sfx(e.type === 'treasure' ? 'bonus' : 'bonus-spawn');
-      popup(e, e.type === 'treasure' ? 'Terho +250' : '+' + e.points, true);
+      if (e.points) popup(e, e.type === 'treasure' ? 'Terho +250' : '+' + e.points, true);
     } else if (e.type === 'evaporate') {
       popup(game.snake[0], 'Vesi haihtui');
     } else if (e.type === 'grow') {
@@ -361,7 +403,12 @@ function handle(events) {
       mode = 'celebrating';
       if (training) {
         completed = Math.max(completed, game.level);
-        localStorage.setItem(saveKey, String(completed));
+        try {
+          storage.setItem(saveKey, String(completed));
+          stored = true;
+        } catch {
+          stored = false;
+        }
       } else {
         result = finishRoom(journey,game);
         persist();
@@ -369,16 +416,21 @@ function handle(events) {
       view.flashWalls(0.7);
       view.burst(game.snake[0], 0x5cff6a, 150, 8);
       audio.sfx('level');
-      audio.music(null);
+      audio.music(null, !training && !result.last);
       const next = !training && !result.last ? 'camp' : 'complete';
       timer = setTimeout(() => showModal(next), 950);
     } else if (e.type === 'die') {
       mode = 'dying';
+      collision = {
+        wall: 'Osuit reunaan. Käänny ennen seinää.',
+        self: 'Osuit omaan häntääsi. Voit hypätä sen yli.',
+        rock: 'Osuit esteeseen. Hyppää yhtä ruutua ennen estettä.',
+      }[e.reason] || '';
       view.burst(game.snake[0], 0x5cff6a, 160, 10);
       view.explode();
       view.flashWalls(1);
       view.shake(1.3);
-      audio.music(null);
+      audio.music(null, !!game.treasureFound);
       audio.sfx('die');
       if (navigator.vibrate) navigator.vibrate(120);
       timer = setTimeout(() => {
@@ -400,6 +452,15 @@ function turn(name) {
   if (queueDir(game, mapped)) audio.sfx('turn');
 }
 
+function focus() {
+  if (training || mode !== 'playing' || ready > 0 || !slowDown(game)) return;
+  // Säilytä kesken olevan askeleen sijainti myös hidastuksen alkaessa.
+  acc *= 2;
+  view.burst(game.snake[0],0x64dedb,24,3);
+  audio.sfx('pause');
+  updateHud();
+}
+
 function jump() {
   if (mode === 'playing' && queueJump(game)) updateHud();
 }
@@ -418,17 +479,20 @@ const KEYS = {
 addEventListener('keydown', (e) => {
   audio.init();
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-  if (KEYS[k]) {
+  if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+  if (KEYS[k] && mode === 'playing') {
     e.preventDefault();
     turn(KEYS[k]);
   } else if (k === ' ') {
-    if (e.target.tagName === 'BUTTON') return;
+    if (mode !== 'playing' || e.target.tagName === 'BUTTON') return;
     e.preventDefault();
     jump();
+  } else if (k === 'f') {
+    focus();
   } else if (k === 'p') {
     if (mode === 'playing') pause();
     else if (mode === 'paused') resume();
-  } else if (k === 'q' || k === 'e') {
+  } else if (mode === 'playing' && (k === 'q' || k === 'e')) {
     view.orbit(k === 'q' ? -Math.PI / 12 : Math.PI / 12, 0);
     view.saveView();
   } else if (k === 'Escape') {
@@ -518,6 +582,11 @@ for (const type of ['pointerup', 'pointercancel']) {
 }
 addEventListener('pointerdown', () => audio.init(), { capture: true });
 
+$('slowBtn').addEventListener('click', () => {
+  $('slowBtn').blur();
+  focus();
+});
+
 $('pauseBtn').addEventListener('click', () => {
   $('pauseBtn').blur();
   pause();
@@ -538,14 +607,16 @@ let last = performance.now();
 function frame(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  const interval = stage().interval;
+  const interval = training ? stage().interval : moveInterval(game);
   if (mode === 'playing' && ready > 0) {
     ready = Math.max(0, ready - dt * 1000);
+    if (!ready) updateHud();
   } else if (mode === 'playing') {
     acc += dt * 1000;
     while (acc >= interval && mode === 'playing') {
       acc -= interval;
       snapshot();
+      historyBuffer?.remember(game);
       const wasOpen = game.forest && exitOpen(game);
       handle(training ? stepStage(game) : stepForest(game));
       if (game.forest && !wasOpen && exitOpen(game) && !game.complete) {
@@ -555,7 +626,8 @@ function frame(now) {
     }
   }
   const frozen = mode === 'paused';
-  view.render(frozen ? 0 : dt, game.alive && !game.complete ? Math.min(1, acc / interval) : 1, game, prev);
+  const duration = training ? interval : moveInterval(game);
+  view.render(frozen ? 0 : dt, game.alive && !game.complete ? Math.min(1, acc / duration) : 1, game, prev);
   requestAnimationFrame(frame);
 }
 

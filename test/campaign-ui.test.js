@@ -15,7 +15,7 @@ function setup(storage, search = '?debug&training') {
   const noop = () => {};
   const element = () => ({
     style: { setProperty: noop }, classList: { add: noop, remove: noop },
-    focus: noop, setAttribute: noop, children: [],
+    focus: noop, blur: noop, setAttribute: noop, children: [],
     addEventListener(name, fn) { this[name] = fn; },
     replaceChildren() { this.children = []; },
     append(child) { this.children.push(child); },
@@ -34,11 +34,14 @@ function setup(storage, search = '?debug&training') {
     performance: { now: () => time }, requestAnimationFrame: fn => { frame = fn; },
     setTimeout: fn => { timeout = fn; }, clearTimeout: () => { timeout = undefined; },
   };
+  if (!storage) Object.defineProperty(env, 'localStorage', {
+    get() { throw new Error('Tallennus estetty'); }
+  });
   // Suoritetaan varsinainen käyttöliittymä ilman grafiikkaa ja äänilaitteita.
   runInNewContext(readFileSync('src/main.js','utf8').replace(/^import .*$/gm,''), env);
   return {
     elements, state: env.window.__game,
-    key: key => handlers.keydown({ key, target: {}, preventDefault: noop }),
+    key: (key, options = {}) => handlers.keydown({ key, ...options, target: {}, preventDefault: noop }),
     tick(ms) {
       while (ms > 0) {
         const part = Math.min(50,ms);
@@ -58,7 +61,7 @@ function setup(storage, search = '?debug&training') {
 test('Törmäys, uusi yritys, seuraava kenttä ja tallennuksen palautus', () => {
   const storage = new Map();
   const ui = setup(storage);
-  ui.click('Aloita seikkailu');
+  ui.click('Aloita harjoittelu');
   ui.tick(3500);
   ui.finish();
   assert.equal(ui.elements.modalTitle.textContent,'Törmäys');
@@ -80,7 +83,7 @@ test('Törmäys, uusi yritys, seuraava kenttä ja tallennuksen palautus', () => 
   assert.equal(ui.state().level,2);
   assert.equal(ui.state().snake.length,3);
   const reopened = setup(storage);
-  reopened.click('Jatka seikkailua');
+  reopened.click('Jatka harjoittelua');
   assert.equal(reopened.state().level,2);
   reopened.key('p');
   reopened.click('Päävalikko');
@@ -93,7 +96,7 @@ test('Törmäys, uusi yritys, seuraava kenttä ja tallennuksen palautus', () => 
 test('Kuutiotehtävän jälkeen voi aloittaa uudelleen ja kentät säilyvät avoimina', () => {
   const storage = new Map([['3dworm-adventure.completed','5']]);
   const ui = setup(storage);
-  ui.click('Jatka seikkailua');
+  ui.click('Jatka harjoittelua');
   ui.tick(1200 + 24 * 205);
   ui.key('ArrowUp');
   ui.tick(25 * 205);
@@ -172,4 +175,73 @@ test('Kaikki reitit pelataan näppäimistötapahtumilla ja aukiot avautuvat jär
   assert.equal(ui.elements.modalTitle.textContent,'Ikipuu kukkii!');
   ui.click('Metsäreitit');
   assert.equal(ui.elements.modalActions.children.length,8);
+});
+
+test('Terho pelastaa yhden törmäyksen, seuraava yritys alkaa taas alusta', () => {
+  const ui=setup(new Map(),'?debug');
+  ui.click('Aloita metsäretki');
+  Object.assign(ui.state().treasure,{x:11,z:10});
+  ui.tick(5000);
+  ui.finish();
+  ui.click('Käytä terho ja kelaa takaisin');
+  assert.equal(ui.state().steps,0);
+  assert.equal(ui.state().treasureSpent,true);
+  ui.tick(5000);
+  ui.finish();
+  assert.ok(!ui.elements.modalActions.children.some(b=>b.textContent.includes('Käytä terho')));
+  ui.click('Yritä uudelleen');
+  assert.equal(ui.state().score,0);
+});
+
+test('Hidastus toimii näppäimistöllä ja painikkeella sekä pysähtyy tauolla',()=>{
+  const ui=setup(new Map(),'?debug');
+  ui.click('Aloita metsäretki');
+  ui.tick(1800);
+  assert.equal(ui.elements.slowBtn.disabled,false);
+  ui.key('f');
+  ui.tick(420);
+  assert.equal(ui.state().steps,0);
+  ui.tick(10);
+  assert.equal(ui.state().steps,1);
+  ui.key('p');
+  ui.tick(900);
+  assert.equal(ui.state().focus,11);
+  ui.click('Aloita aukio alusta');
+  ui.tick(1800);
+  ui.elements.slowBtn.click();
+  assert.equal(ui.state().focus,12);
+});
+
+test('Selaimen estämä tallennus sallii silti pelaamisen ja kertoo rajoituksesta', () => {
+  const ui = setup(null, '?debug');
+  assert.equal(ui.elements.notice.hidden, false);
+  ui.click('Aloita metsäretki');
+  ui.tick(5000);
+  ui.finish();
+  assert.match(ui.elements.modalBody.innerHTML, /Osuit/);
+  ui.click('Päävalikko');
+  ui.click('Kartta ja harjoittelu');
+  ui.click('Harjoittelu');
+  ui.click('Aloita harjoittelu');
+  ui.tick(1200 + 5 * 195);
+  for (const [key,count] of [['ArrowUp',5],['ArrowLeft',10],['ArrowDown',10],['ArrowRight',10]]) {
+    ui.key(key);
+    ui.tick(count * 195);
+  }
+  ui.finish();
+  assert.equal(ui.elements.modalTitle.textContent, 'Kenttä läpi!');
+  assert.equal(ui.elements.notice.hidden, false);
+});
+
+test('Selaimen oikotiet ja pohjaan jääneet näppäimet eivät tee peliliikkeitä', () => {
+  const ui = setup(new Map(), '?debug');
+  ui.click('Aloita metsäretki');
+  ui.tick(1800);
+  ui.key('w', {metaKey:true});
+  ui.key(' ', {repeat:true});
+  ui.key('p', {ctrlKey:true});
+  ui.tick(215);
+  assert.equal(ui.state().dir, 'right');
+  assert.equal(ui.state().jumps, 2);
+  assert.equal(ui.state().steps, 1);
 });

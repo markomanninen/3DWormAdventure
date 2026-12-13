@@ -52,12 +52,14 @@ export const missions = {
 
 export function randomStream(seed) {
   let n = seed >>> 0;
-  return () => {
+  const next = () => {
     n = (n + 0x6d2b79f5) >>> 0;
     let v = Math.imul(n ^ (n >>> 15), n | 1);
     v ^= v + Math.imul(v ^ (v >>> 7), v | 61);
     return ((v ^ (v >>> 14)) >>> 0) / 4294967296;
   };
+  next.copy = () => randomStream(n);
+  return next;
 }
 
 export const cellId = p => p.z * 20 + p.x;
@@ -174,7 +176,7 @@ export function createForest(chapter, seed, room = 0) {
   return Object.assign(state, map, {
     level: chapter + 1, adventure: true, forest: true, seed, roomSeed, room, task,
     food: null, target: map.targets.length, progress: 0, cargo: 0, steps: 0,
-    springTime: 0, center, jumps: 2, treasureFound: false, complete: false,
+    springTime: 0, center, jumps: 2, focus: 0, treasureFound: false, complete: false,
     snake: [10,9,8,7,6].map(x => ({x,z:10})),
   });
 }
@@ -213,6 +215,22 @@ function spend(s, count) {
   s.jumps = s.snake.length - 3;
 }
 
+// Hidastus muuttaa ruutujen kestoa, ei tehtävien askelmääriä.
+export function canSlowDown(state) {
+  return state.alive && !state.complete && !state.focus && state.jumps - Number(state.jumpQueued) >= 2;
+}
+
+export function slowDown(state) {
+  if (!state.forest || !canSlowDown(state)) return false;
+  spend(state,2);
+  state.focus = 12;
+  return true;
+}
+
+export function moveInterval(state) {
+  return forestStages[state.level-1].interval * (state.focus ? 2 : 1);
+}
+
 export function stepForest(s) {
   if (!s.alive || s.complete) return [];
   const old = s.snake[0];
@@ -220,6 +238,7 @@ export function stepForest(s) {
   const actions = step(s);
   if (!s.alive) return actions;
   s.steps++;
+  if (s.focus) s.focus--;
   const head = s.snake[0];
   const at = p => head.x === p.x && head.z === p.z;
   const emit = (type, points) => {
@@ -234,11 +253,12 @@ export function stepForest(s) {
       s.jumps++;
     }
     replenish(s,berry);
-    emit('eat',10);
+    s.eaten++;
+    emit('eat',s.eaten <= 10 ? 10 : 0);
   }
   const before = s.progress;
   const target = s.targets.find(p => !p.done && at(p));
-  if (at(s.treasure) && !s.treasureFound) {
+  if (at(s.treasure) && !s.treasureFound && !s.treasureSpent) {
     s.treasureFound = true;
     emit('treasure',250);
   }
@@ -298,7 +318,8 @@ export function stepForest(s) {
         if (!s.cargo) {
           s.cargo = s.targets.indexOf(target) + 1;
           s.springTime = 36;
-          emit('pickup',10);
+          emit('pickup',target.sampled ? 0 : 10);
+          target.sampled = true;
         }
         break;
       case 'lights':
@@ -334,4 +355,35 @@ export function stepForest(s) {
     actions.push({type:'complete'});
   }
   return actions;
+}
+
+// Historia on yrityskohtainen. Kentän muuttuvat taulukot ja marjojen
+// satunnaisgeneraattori palautuvat yhdessä, vanhat ohjauskomennot eivät.
+export function createHistory(interval) {
+  const recent = [];
+  let elapsed = 0;
+  return {
+    remember(state) {
+      if (!state.forest || state.treasureSpent || !state.alive || state.complete) return;
+      const frame = { ...state, rng: state.rng.copy(), queue: [], jumpQueued: false };
+      for (const key of ['snake','targets','rocks','berries','keys']) {
+        frame[key] = state[key].map(item => ({ ...item }));
+      }
+      recent.push(frame);
+      elapsed += state.focus ? 2*interval : interval;
+      while (elapsed > 3000 && recent.length > 1) {
+        elapsed -= recent.shift().focus ? 2*interval : interval;
+      }
+    },
+    restore(state) {
+      if (!state.treasureFound || state.alive || !recent.length || recent[0].roomSeed !== state.roomSeed) return null;
+      const saved = recent[0];
+      recent.length = 0;
+      elapsed = 0;
+      if (saved.treasureFound) saved.score -= 250;
+      saved.treasureFound = false;
+      saved.treasureSpent = true;
+      return saved;
+    },
+  };
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { forestStages, missions, createForest, cellId, distances, exitOpen, stepForest } from '../src/forest.js';
+import { createHistory, slowDown, moveInterval, forestStages, missions, createForest, cellId, distances, exitOpen, stepForest } from '../src/forest.js';
 import { queueJump, queueDir } from '../src/logic.js';
 import { forestView } from '../src/forest-view.js';
 import { loadJourney, saveJourney, finishRoom, reshuffle } from '../src/journey.js';
@@ -246,4 +246,85 @@ test('Kaikki 3D-kohteet mahtuvat instansseihin myös aukion vaihtuessa', () => {
   }
   view.draw({},0);
   assert.equal(view.root.visible,false);
+});
+
+test('Kelaus kuluttaa terhon ja palauttaa häntäpalat, ajan ja marjojen arvonnan', () => {
+  const state = setup('bloom');
+  const history = createHistory(215);
+  ahead(state.treasure);
+  ahead(state.berries[0],2);
+  stepForest(state);
+  assert.ok(state.treasureFound);
+  assert.equal(state.score,250);
+  const old = state.snake.map(c=>({...c}));
+  history.remember(state);
+  stepForest(state);
+  const after = structuredClone(state.berries);
+  state.rocks[0].cleared=true;
+  state.targets[0].done=true;
+  assert.equal(history.restore(state),null);
+  state.alive=false;
+  const restored=history.restore(state);
+  assert.equal(restored.steps,1);
+  assert.equal(restored.score,0);
+  assert.equal(restored.treasureSpent,true);
+  assert.equal(restored.treasureFound,false);
+  assert.deepEqual(restored.snake,old);
+  assert.ok(!restored.rocks[0].cleared);
+  assert.ok(!restored.targets[0].done);
+  stepForest(restored);
+  assert.deepEqual(restored.berries,after);
+  assert.equal(history.restore(state),null);
+});
+
+test('Terhoa ei voi poimia uudelleen, vaikka kelaus palauttaa ajan ennen löytöä', () => {
+  const state = setup('keys');
+  const history = createHistory(200);
+  ahead(state.treasure);
+  history.remember(state);
+  stepForest(state);
+  state.alive=false;
+  const saved=history.restore(state);
+  assert.ok(!stepForest(saved).some(e=>e.type==='treasure'));
+  assert.equal(saved.score,0);
+  assert.equal(saved.treasureFound,false);
+});
+
+test('Hidastus säästää varatun hypyn eikä vie madon viimeisiä paloja', () => {
+  const s = setup('bloom');
+  const normal = moveInterval(s);
+  queueJump(s);
+  assert.equal(slowDown(s), false);
+  s.jumpQueued = false;
+  assert.ok(slowDown(s));
+  assert.equal(s.jumps,0);
+  assert.equal(s.snake.length,3);
+  assert.ok(!slowDown(s));
+  assert.ok(!queueJump(s));
+  s.rocks=[];
+  for(const name of ['right','up','left','down']) {
+    if(name!==s.dir) queueDir(s,name);
+    for(let i=0;i<3;i++) {
+      assert.equal(moveInterval(s),normal*2);
+      stepForest(s);
+      assert.ok(s.alive);
+    }
+  }
+  assert.equal(moveInterval(s),normal);
+});
+
+test('Hidastus ei pidennä kelauksen kolmen sekunnin aikaikkunaa', () => {
+  const state=setup('bloom');
+  const history=createHistory(215);
+  state.treasureFound=true;
+  state.score=250;
+  slowDown(state);
+  for (let i=0;i<8;i++) {
+    history.remember(state);
+    stepForest(state);
+  }
+  state.alive=false;
+  const restored=history.restore(state);
+  assert.equal(restored.steps,2);
+  assert.equal(restored.focus,10);
 });
