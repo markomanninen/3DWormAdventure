@@ -179,7 +179,11 @@ function forestMap() {
     actions: [...actions, ...(localTools ? [
       ['Testaa aukiota', () => showModal('testFields'), 'ghost'],
       ['Harjoittelu', practice, 'ghost'],
-    ] : []), ['Arvo uusi metsä', () => showModal('shuffle'), 'ghost'], ['Takaisin', forestMenu, 'ghost']],
+    ] : []), ['Arvo uusi metsä', () => {
+      reshuffle(journey);
+      persist();
+      forestMenu();
+    }, 'ghost'], ['Takaisin', forestMenu, 'ghost']],
   };
 }
 
@@ -227,14 +231,6 @@ const MODALS = {
     title: 'Testiaukio läpi!',
     body: '<p>' + game.score + ' p</p>',
     actions: [['Valitse aukio', () => showModal('testRooms')], ['Päävalikko', forestMenu, 'ghost']],
-  }),
-  shuffle: () => ({
-    title: 'Uusi metsä?',
-    body: '<p>Arvonta vaihtaa kartat ja aloittaa keskeneräiset kentät alusta. Avatut kentät ja ennätykset säilyvät.</p>',
-    actions: [
-      ['Peruuta', () => showModal('forestMap')],
-      ['Arvo uusi metsä', () => { reshuffle(journey); persist(); forestMenu(); }, 'ghost'],
-    ],
   }),
   menu: () => !training ? {
     title: '3D Worm Adventure',

@@ -135,10 +135,7 @@ test('Kuolema, paluu kartalta ja sivun lataus säilyttävät saman metsän', () 
   assert.equal(JSON.stringify(setup(storage,'?debug').state()),field);
   ui.click('Kartta ja harjoittelu');
   ui.click('Arvo uusi metsä');
-  ui.click('Peruuta');
-  assert.equal(JSON.stringify(ui.state()),field);
-  ui.click('Arvo uusi metsä');
-  ui.click('Arvo uusi metsä');
+  assert.equal(ui.elements.modalTitle.textContent, '3D Worm Adventure');
   assert.notEqual(JSON.stringify(ui.state()),field);
 });
 
